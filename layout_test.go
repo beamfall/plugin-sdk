@@ -71,7 +71,7 @@ func TestValidateBundleGridOptions(t *testing.T) {
 	b := sourceSectionBundle(SourceSpec{Kind: "all-items"})
 	section := &b.Layouts[0].Sections[0]
 	section.Kind = "grid"
-	for _, progress := range []string{"", "not-started", "in-progress", "finished"} {
+	for _, progress := range []string{"", "any", "not-started", "in-progress", "finished"} {
 		section.ProgressFilter = progress
 		if err := ValidateBundle(b); err != nil {
 			t.Errorf("progress filter %q: %v", progress, err)
@@ -127,6 +127,156 @@ func TestValidateBundleGridSortCreditRole(t *testing.T) {
 	wantBundleError(t, b, "only grid sections take a progress filter, sort key, or sort credit role")
 }
 
+func TestValidateBundleGridChoices(t *testing.T) {
+	title := SortKeySpec{SortKey: "title"}
+	editor := SortKeySpec{SortKey: "person-relation", SortCreditRole: "editor"}
+	translator := SortKeySpec{SortKey: "person-relation", SortCreditRole: "translator"}
+	tests := []struct {
+		name    string
+		section SectionSpec
+		want    string
+	}{
+		{
+			name: "both axes with distinct roles for one sort key",
+			section: SectionSpec{
+				ProgressFilterOptions: []string{"any", "not-started", "in-progress", "finished"},
+				DefaultProgressFilter: "any",
+				SortKeyOptions:        []SortKeySpec{title, editor, translator},
+				DefaultSortKey:        &translator,
+			},
+		},
+		{
+			name:    "fixed sort and selectable progress",
+			section: SectionSpec{SortKey: "title", ProgressFilterOptions: []string{"any"}, DefaultProgressFilter: "any"},
+		},
+		{
+			name:    "fixed progress and selectable sort",
+			section: SectionSpec{ProgressFilter: "in-progress", SortKeyOptions: []SortKeySpec{title}, DefaultSortKey: &title},
+		},
+		{
+			name:    "unknown progress option",
+			section: SectionSpec{ProgressFilterOptions: []string{"any", "played"}, DefaultProgressFilter: "any"},
+			want:    `unknown progress filter option "played"`,
+		},
+		{
+			name:    "empty progress option",
+			section: SectionSpec{ProgressFilterOptions: []string{"any", ""}, DefaultProgressFilter: "any"},
+			want:    `unknown progress filter option ""`,
+		},
+		{
+			name:    "duplicate progress option",
+			section: SectionSpec{ProgressFilterOptions: []string{"any", "any"}, DefaultProgressFilter: "any"},
+			want:    `duplicate progress filter option "any"`,
+		},
+		{
+			name:    "progress default outside list",
+			section: SectionSpec{ProgressFilterOptions: []string{"any"}, DefaultProgressFilter: "finished"},
+			want:    "default progress filter must be one of ProgressFilterOptions",
+		},
+		{
+			name:    "missing progress default",
+			section: SectionSpec{ProgressFilterOptions: []string{"any"}},
+			want:    "default progress filter must be one of ProgressFilterOptions",
+		},
+		{
+			name:    "progress default without choices",
+			section: SectionSpec{DefaultProgressFilter: "any"},
+			want:    "default progress filter must be one of ProgressFilterOptions",
+		},
+		{
+			name:    "non-grid with progress choices",
+			section: SectionSpec{Kind: "shelf", ProgressFilterOptions: []string{"any"}, DefaultProgressFilter: "any"},
+			want:    "only grid sections take progress filter or sort key choices and defaults",
+		},
+		{
+			name:    "fixed progress with choices",
+			section: SectionSpec{ProgressFilter: "any", ProgressFilterOptions: []string{"any"}, DefaultProgressFilter: "any"},
+			want:    "fixed progress filter and progress filter choices cannot be combined",
+		},
+		{
+			name:    "unknown sort option",
+			section: SectionSpec{SortKeyOptions: []SortKeySpec{title, {SortKey: "field:name"}}, DefaultSortKey: &title},
+			want:    `unknown sort key "field:name"`,
+		},
+		{
+			name:    "empty sort option",
+			section: SectionSpec{SortKeyOptions: []SortKeySpec{title, {}}, DefaultSortKey: &title},
+			want:    "sort key option requires a sort key",
+		},
+		{
+			name:    "duplicate sort option",
+			section: SectionSpec{SortKeyOptions: []SortKeySpec{editor, editor}, DefaultSortKey: &editor},
+			want:    `duplicate sort key option "person-relation" with credit role "editor"`,
+		},
+		{
+			name:    "sort option missing its role",
+			section: SectionSpec{SortKeyOptions: []SortKeySpec{title, {SortKey: "person-relation"}}, DefaultSortKey: &title},
+			want:    "person-relation sort requires a credit role",
+		},
+		{
+			name:    "sort option with undeclared role",
+			section: SectionSpec{SortKeyOptions: []SortKeySpec{title, {SortKey: "person-relation", SortCreditRole: "guest"}}, DefaultSortKey: &title},
+			want:    `sorts by undeclared credit role "guest"`,
+		},
+		{
+			name:    "role on a non-relation sort option",
+			section: SectionSpec{SortKeyOptions: []SortKeySpec{title, {SortKey: "title", SortCreditRole: "editor"}}, DefaultSortKey: &title},
+			want:    "only person-relation sorts take a credit role",
+		},
+		{
+			name:    "sort default matches key but not role",
+			section: SectionSpec{SortKeyOptions: []SortKeySpec{editor}, DefaultSortKey: &translator},
+			want:    "default sort key and credit role must match one of SortKeyOptions",
+		},
+		{
+			name:    "missing sort default",
+			section: SectionSpec{SortKeyOptions: []SortKeySpec{title}},
+			want:    "default sort key and credit role must match one of SortKeyOptions",
+		},
+		{
+			name:    "sort default without choices",
+			section: SectionSpec{DefaultSortKey: &title},
+			want:    "default sort key and credit role must match one of SortKeyOptions",
+		},
+		{
+			name:    "non-grid with sort choices",
+			section: SectionSpec{Kind: "shelf", SortKeyOptions: []SortKeySpec{title}, DefaultSortKey: &title},
+			want:    "only grid sections take progress filter or sort key choices and defaults",
+		},
+		{
+			name:    "fixed sort with choices",
+			section: SectionSpec{SortKey: "title", SortKeyOptions: []SortKeySpec{title}, DefaultSortKey: &title},
+			want:    "fixed sort key or credit role and sort key choices cannot be combined",
+		},
+		{
+			name:    "fixed sort role with choices",
+			section: SectionSpec{SortCreditRole: "editor", SortKeyOptions: []SortKeySpec{editor}, DefaultSortKey: &editor},
+			want:    "fixed sort key or credit role and sort key choices cannot be combined",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := sourceSectionBundle(SourceSpec{Kind: "all-items"})
+			b.CreditRoles = []CreditRoleSpec{
+				{ID: "editor", Label: L("Editor")},
+				{ID: "translator", Label: L("Translator")},
+			}
+			section := tt.section
+			section.ID = b.Layouts[0].Sections[0].ID
+			section.Source = b.Layouts[0].Sections[0].Source
+			if section.Kind == "" {
+				section.Kind = "grid"
+			}
+			b.Layouts[0].Sections[0] = section
+			if tt.want != "" {
+				wantBundleError(t, b, tt.want)
+			} else if err := ValidateBundle(b); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestBundleLayoutOptionsJSON(t *testing.T) {
 	b := validBundle()
 	b.EntityKinds = []EntityKind{{Name: "person", Archetype: "person"}}
@@ -139,6 +289,15 @@ func TestBundleLayoutOptionsJSON(t *testing.T) {
 		{ID: "translators", Kind: "shelf", Source: SourceSpec{Kind: "entity-items", EntityKind: "person", CreditRole: "translator"}},
 		{ID: "by-person", Kind: "grid", Source: SourceSpec{Kind: "all-items"}, ProgressFilter: "in-progress", SortKey: "person-relation", SortCreditRole: "translator"},
 		{ID: "by-position", Kind: "grid", Source: SourceSpec{Kind: "all-items"}, SortKey: "ordered-container-position"},
+		{
+			ID:                    "all-items",
+			Kind:                  "grid",
+			Source:                SourceSpec{Kind: "all-items"},
+			ProgressFilterOptions: []string{"any", "in-progress"},
+			DefaultProgressFilter: "any",
+			SortKeyOptions:        []SortKeySpec{{SortKey: "title"}, {SortKey: "person-relation", SortCreditRole: "translator"}},
+			DefaultSortKey:        &SortKeySpec{SortKey: "person-relation", SortCreditRole: "translator"},
+		},
 	}
 	raw, err := json.Marshal(b)
 	if err != nil {
@@ -147,6 +306,9 @@ func TestBundleLayoutOptionsJSON(t *testing.T) {
 	for _, field := range []string{
 		`"CreditRoles":[`, `"CreditRole":"editor"`, `"CreditRole":"translator"`, `"ProgressFilter":"in-progress"`,
 		`"SortKey":"person-relation"`, `"SortCreditRole":"translator"`, `"SortKey":"ordered-container-position"`,
+		`"ProgressFilterOptions":["any","in-progress"]`, `"DefaultProgressFilter":"any"`,
+		`"SortKeyOptions":[{"SortKey":"title"},{"SortKey":"person-relation","SortCreditRole":"translator"}]`,
+		`"DefaultSortKey":{"SortKey":"person-relation","SortCreditRole":"translator"}`,
 	} {
 		if !strings.Contains(string(raw), field) {
 			t.Errorf("bundle JSON missing %s", field)
@@ -170,7 +332,10 @@ func TestBundleLayoutOptionsJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, field := range []string{`"CreditRoles"`, `"CreditRole"`, `"ProgressFilter"`, `"SortKey"`, `"SortCreditRole"`} {
+	for _, field := range []string{
+		`"CreditRoles"`, `"CreditRole"`, `"ProgressFilter"`, `"SortKey"`, `"SortCreditRole"`,
+		`"ProgressFilterOptions"`, `"DefaultProgressFilter"`, `"SortKeyOptions"`, `"DefaultSortKey"`,
+	} {
 		if strings.Contains(string(raw), field) {
 			t.Errorf("bundle JSON contains unset field %s", field)
 		}
@@ -185,5 +350,8 @@ func TestBundleLayoutOptionsJSON(t *testing.T) {
 	section := legacy.Layouts[0].Sections[0]
 	if len(legacy.CreditRoles) != 0 || section.Source.CreditRole != "" || section.ProgressFilter != "" || section.SortKey != "" || section.SortCreditRole != "" {
 		t.Errorf("absent layout fields decoded as nonempty: %+v", section)
+	}
+	if section.ProgressFilterOptions != nil || section.DefaultProgressFilter != "" || section.SortKeyOptions != nil || section.DefaultSortKey != nil {
+		t.Errorf("absent choice fields decoded as nonempty: %+v", section)
 	}
 }

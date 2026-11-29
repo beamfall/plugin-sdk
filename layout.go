@@ -6,9 +6,10 @@ var sectionKinds = []string{"hero", "shelf", "grid", "list", "info", "filter-bar
 // client primitives, parameterized by card style, artwork slot, label, source.
 func SectionKinds() []string { return copySlice(sectionKinds) }
 
-var gridProgressFilters = []string{"not-started", "in-progress", "finished"}
+var gridProgressFilters = []string{"any", "not-started", "in-progress", "finished"}
 
-// GridProgressFilters returns the fixed playback progress states a grid can select.
+// GridProgressFilters returns the playback progress filters a grid can select.
+// "any" includes all progress states.
 func GridProgressFilters() []string { return copySlice(gridProgressFilters) }
 
 var gridSortKeys = []string{
@@ -81,8 +82,14 @@ type SectionSpec struct {
 	ArtworkSlot string
 	Source      SourceSpec
 	// ProgressFilter selects one of GridProgressFilters on a grid Section.
-	// Empty includes all playback progress states.
+	// Empty and "any" both include all playback progress states.
 	ProgressFilter string `json:",omitempty"`
+	// ProgressFilterOptions lists the GridProgressFilters the listener can
+	// select. When the list is nonempty, ProgressFilter must be empty.
+	ProgressFilterOptions []string `json:",omitempty"`
+	// DefaultProgressFilter must be one of ProgressFilterOptions when the
+	// list is nonempty and must be empty otherwise.
+	DefaultProgressFilter string `json:",omitempty"`
 	// SortKey selects one of GridSortKeys on a grid Section.
 	// "person-relation" uses the name of a related person with SortCreditRole.
 	// "ordered-container-position" uses the resolved child position in a
@@ -92,6 +99,12 @@ type SectionSpec struct {
 	// SortCreditRole names a Bundle.CreditRoles ID. Required for a
 	// "person-relation" sort and empty for every other sort key.
 	SortCreditRole string `json:",omitempty"`
+	// SortKeyOptions lists the sorts the listener can select. When the list
+	// is nonempty, SortKey and SortCreditRole must be empty.
+	SortKeyOptions []SortKeySpec `json:",omitempty"`
+	// DefaultSortKey must match one of SortKeyOptions by key and credit role
+	// when the list is nonempty and must be nil otherwise.
+	DefaultSortKey *SortKeySpec `json:",omitempty"`
 	// FilterOptions declares a "filter-bar" Section's selectable filter
 	// affordances: each option, when selected, narrows the adjacent
 	// Section's Source by equality on one declared text Media field —
@@ -102,6 +115,16 @@ type SectionSpec struct {
 	// PlaybackAffordances declares which playbackInfo-derived controls a
 	// playback-affordances Section renders.
 	PlaybackAffordances []string
+}
+
+// SortKeySpec is a selectable grid sort. The key and role together identify
+// the choice.
+type SortKeySpec struct {
+	// SortKey must be one of GridSortKeys.
+	SortKey string
+	// SortCreditRole must name a declared Bundle.CreditRoles ID for
+	// "person-relation" and be empty for every other sort key.
+	SortCreditRole string `json:",omitempty"`
 }
 
 // FilterOption is one filter-bar affordance: a declared text Media field,

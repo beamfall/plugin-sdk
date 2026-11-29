@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- CORE-3660 lets grid sections declare listener-selectable progress filters and sort keys with
+  defaults. `any` leaves progress unfiltered, and each `person-relation` sort choice carries its
+  own credit role. Hosts need to support the new settings to render the controls.
 - CORE-3651 adds bundle-declared credit roles, person credit-role filters for `entity-items`
   sources, and grid options for playback progress, person-relation sorting, and ordered-container
   positions. Core support is required for these settings to affect rendered layouts.

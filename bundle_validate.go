@@ -460,24 +460,8 @@ func ValidateBundle(bundle Bundle) error {
 			if !slices.Contains(SectionKinds(), section.Kind) {
 				return fmt.Errorf("plugin %s: section %q uses unknown kind %q", bundle.ID, section.ID, section.Kind)
 			}
-			if section.Kind != "grid" && (section.ProgressFilter != "" || section.SortKey != "" || section.SortCreditRole != "") {
-				return fmt.Errorf("plugin %s: section %q: only grid sections take a progress filter, sort key, or sort credit role", bundle.ID, section.ID)
-			}
-			if section.ProgressFilter != "" && !slices.Contains(gridProgressFilters, section.ProgressFilter) {
-				return fmt.Errorf("plugin %s: section %q uses unknown progress filter %q", bundle.ID, section.ID, section.ProgressFilter)
-			}
-			if section.SortKey != "" && !slices.Contains(gridSortKeys, section.SortKey) {
-				return fmt.Errorf("plugin %s: section %q uses unknown sort key %q", bundle.ID, section.ID, section.SortKey)
-			}
-			if section.SortKey == "person-relation" {
-				if section.SortCreditRole == "" {
-					return fmt.Errorf("plugin %s: section %q: person-relation sort requires a credit role", bundle.ID, section.ID)
-				}
-				if !creditRoles[section.SortCreditRole] {
-					return fmt.Errorf("plugin %s: section %q sorts by undeclared credit role %q", bundle.ID, section.ID, section.SortCreditRole)
-				}
-			} else if section.SortCreditRole != "" {
-				return fmt.Errorf("plugin %s: section %q: only person-relation sorts take a credit role", bundle.ID, section.ID)
+			if err := validateGridSettings(section, creditRoles); err != nil {
+				return fmt.Errorf("plugin %s: section %q: %w", bundle.ID, section.ID, err)
 			}
 			if err := validateLocaleString(section.Title); err != nil {
 				return fmt.Errorf("plugin %s: section %q title: %w", bundle.ID, section.ID, err)
@@ -905,6 +889,88 @@ func ValidateBundle(bundle Bundle) error {
 		return err
 	}
 	return validateLabelMaps(bundle)
+}
+
+func validateGridSettings(section SectionSpec, creditRoles map[string]bool) error {
+	hasFixedSort := section.SortKey != "" || section.SortCreditRole != ""
+	hasProgressOptions := len(section.ProgressFilterOptions) > 0
+	hasSortOptions := len(section.SortKeyOptions) > 0
+	if section.Kind != "grid" {
+		if section.ProgressFilter != "" || hasFixedSort {
+			return fmt.Errorf("only grid sections take a progress filter, sort key, or sort credit role")
+		}
+		if hasProgressOptions || section.DefaultProgressFilter != "" || hasSortOptions || section.DefaultSortKey != nil {
+			return fmt.Errorf("only grid sections take progress filter or sort key choices and defaults")
+		}
+		return nil
+	}
+	if section.ProgressFilter != "" {
+		if hasProgressOptions {
+			return fmt.Errorf("fixed progress filter and progress filter choices cannot be combined")
+		}
+		if !slices.Contains(gridProgressFilters, section.ProgressFilter) {
+			return fmt.Errorf("uses unknown progress filter %q", section.ProgressFilter)
+		}
+	}
+	if hasFixedSort {
+		if hasSortOptions {
+			return fmt.Errorf("fixed sort key or credit role and sort key choices cannot be combined")
+		}
+		if err := validateGridSort(SortKeySpec{SortKey: section.SortKey, SortCreditRole: section.SortCreditRole}, creditRoles); err != nil {
+			return err
+		}
+	}
+
+	progressOptions := map[string]bool{}
+	for _, progress := range section.ProgressFilterOptions {
+		if !slices.Contains(gridProgressFilters, progress) {
+			return fmt.Errorf("uses unknown progress filter option %q", progress)
+		}
+		if progressOptions[progress] {
+			return fmt.Errorf("duplicate progress filter option %q", progress)
+		}
+		progressOptions[progress] = true
+	}
+	if (hasProgressOptions || section.DefaultProgressFilter != "") && !progressOptions[section.DefaultProgressFilter] {
+		return fmt.Errorf("default progress filter must be one of ProgressFilterOptions")
+	}
+
+	sortOptions := map[SortKeySpec]bool{}
+	for _, sort := range section.SortKeyOptions {
+		if sort.SortKey == "" {
+			return fmt.Errorf("sort key option requires a sort key")
+		}
+		if err := validateGridSort(sort, creditRoles); err != nil {
+			return fmt.Errorf("sort key option: %w", err)
+		}
+		if sortOptions[sort] {
+			return fmt.Errorf("duplicate sort key option %q with credit role %q", sort.SortKey, sort.SortCreditRole)
+		}
+		sortOptions[sort] = true
+	}
+	if hasSortOptions || section.DefaultSortKey != nil {
+		if section.DefaultSortKey == nil || !sortOptions[*section.DefaultSortKey] {
+			return fmt.Errorf("default sort key and credit role must match one of SortKeyOptions")
+		}
+	}
+	return nil
+}
+
+func validateGridSort(sort SortKeySpec, creditRoles map[string]bool) error {
+	if sort.SortKey != "" && !slices.Contains(gridSortKeys, sort.SortKey) {
+		return fmt.Errorf("uses unknown sort key %q", sort.SortKey)
+	}
+	if sort.SortKey == "person-relation" {
+		if sort.SortCreditRole == "" {
+			return fmt.Errorf("person-relation sort requires a credit role")
+		}
+		if !creditRoles[sort.SortCreditRole] {
+			return fmt.Errorf("sorts by undeclared credit role %q", sort.SortCreditRole)
+		}
+	} else if sort.SortCreditRole != "" {
+		return fmt.Errorf("only person-relation sorts take a credit role")
+	}
+	return nil
 }
 
 func validateSDKCompatibility(bundle Bundle) error {
