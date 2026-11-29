@@ -2,7 +2,9 @@
 
 ## Purpose
 
-TBD - created by archiving change core-3651-layout-vocabulary. Update Purpose after archive.
+Lets a plugin declare its own credit roles and use generic grid filters and sorts (progress state,
+person relation, position in an ordered container), so hosts can filter and order a Library
+without knowing any domain's terms.
 
 ## Requirements
 
