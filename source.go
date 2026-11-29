@@ -123,12 +123,21 @@ func OptionalValueSourceKinds() map[string][]string {
 	return out
 }
 
+var creditRoles = []string{"author", "narrator"}
+
+// CreditRoles returns the fixed credit role filters for person entity-items Sources.
+func CreditRoles() []string { return copySlice(creditRoles) }
+
 // SourceSpec is the canonical declarative Source reference.
 type SourceSpec struct {
 	Kind string
 	// EntityKind names the declared Entity Kind an "entity-items" Source
 	// lists (the browse-grid case); empty for every other Source kind.
 	EntityKind string
+	// CreditRole narrows an "entity-items" Source for a declared person
+	// archetype to people with a credit matching one of CreditRoles.
+	// Empty leaves the source unfiltered by role.
+	CreditRole string `json:",omitempty"`
 	// FieldFilters narrows a catalog feed by declared Bundle.MediaFields.
 	// Equality values use the field's native shape: string for text/url,
 	// JSON number for number, RFC3339/date string or time.Time for date,

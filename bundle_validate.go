@@ -240,17 +240,15 @@ func ValidateBundle(bundle Bundle) error {
 		}
 	}
 
-	kinds := map[string]bool{}
+	kindArchetypes := map[string]string{}
 	containerKinds := map[string]bool{}
 	for _, kind := range bundle.EntityKinds {
 		if !bundleSlugPattern.MatchString(kind.Name) {
 			return fmt.Errorf("plugin %s: entity kind %q must be a lowercase slug", bundle.ID, kind.Name)
 		}
-		if kinds[kind.Name] {
+		if kindArchetypes[kind.Name] != "" {
 			return fmt.Errorf("plugin %s: duplicate entity kind %q", bundle.ID, kind.Name)
 		}
-		kinds[kind.Name] = true
-		containerKinds[kind.Name] = kind.Archetype == "container"
 		if err := validateLocaleString(kind.DisplayName); err != nil {
 			return fmt.Errorf("plugin %s: kind %q display name: %w", bundle.ID, kind.Name, err)
 		}
@@ -263,6 +261,8 @@ func ValidateBundle(bundle Bundle) error {
 		if !slices.Contains(Archetypes(), kind.Archetype) {
 			return fmt.Errorf("plugin %s: kind %q uses unknown archetype %q", bundle.ID, kind.Name, kind.Archetype)
 		}
+		kindArchetypes[kind.Name] = kind.Archetype
+		containerKinds[kind.Name] = kind.Archetype == "container"
 		for _, field := range kind.Fields {
 			if !slices.Contains(FieldTypes(), field.Type) {
 				return fmt.Errorf("plugin %s: kind %q field %q uses unknown type %q", bundle.ID, kind.Name, field.Name, field.Type)
@@ -382,7 +382,7 @@ func ValidateBundle(bundle Bundle) error {
 				relationAttributes[kind.Name+"\x00"+relation.Name] = plain
 				continue
 			}
-			if !kinds[relation.ToKind] {
+			if kindArchetypes[relation.ToKind] == "" {
 				return fmt.Errorf("plugin %s: kind %q relation %q targets undeclared kind %q", bundle.ID, kind.Name, relation.Name, relation.ToKind)
 			}
 			if relation.ToKind == kind.Name && hierarchical[kind.Name] {
@@ -412,7 +412,7 @@ func ValidateBundle(bundle Bundle) error {
 			if layout.Role != "detail" {
 				return fmt.Errorf("plugin %s: layout %q: only detail layouts take an entity kind", bundle.ID, layout.ID)
 			}
-			if !kinds[layout.EntityKind] {
+			if kindArchetypes[layout.EntityKind] == "" {
 				return fmt.Errorf("plugin %s: layout %q binds undeclared entity kind %q", bundle.ID, layout.ID, layout.EntityKind)
 			}
 		}
@@ -440,6 +440,15 @@ func ValidateBundle(bundle Bundle) error {
 			if !slices.Contains(SectionKinds(), section.Kind) {
 				return fmt.Errorf("plugin %s: section %q uses unknown kind %q", bundle.ID, section.ID, section.Kind)
 			}
+			if section.Kind != "grid" && (section.ProgressFilter != "" || section.SortKey != "") {
+				return fmt.Errorf("plugin %s: section %q: only grid sections take a progress filter or sort key", bundle.ID, section.ID)
+			}
+			if section.ProgressFilter != "" && !slices.Contains(gridProgressFilters, section.ProgressFilter) {
+				return fmt.Errorf("plugin %s: section %q uses unknown progress filter %q", bundle.ID, section.ID, section.ProgressFilter)
+			}
+			if section.SortKey != "" && !slices.Contains(gridSortKeys, section.SortKey) {
+				return fmt.Errorf("plugin %s: section %q uses unknown sort key %q", bundle.ID, section.ID, section.SortKey)
+			}
 			if err := validateLocaleString(section.Title); err != nil {
 				return fmt.Errorf("plugin %s: section %q title: %w", bundle.ID, section.ID, err)
 			}
@@ -449,8 +458,12 @@ func ValidateBundle(bundle Bundle) error {
 			if err := validateSource(section.Source); err != nil {
 				return fmt.Errorf("plugin %s: section %q: %w", bundle.ID, section.ID, err)
 			}
-			if section.Source.EntityKind != "" && !kinds[section.Source.EntityKind] {
+			sourceArchetype := kindArchetypes[section.Source.EntityKind]
+			if section.Source.EntityKind != "" && sourceArchetype == "" {
 				return fmt.Errorf("plugin %s: section %q lists undeclared entity kind %q", bundle.ID, section.ID, section.Source.EntityKind)
+			}
+			if section.Source.CreditRole != "" && sourceArchetype != "person" {
+				return fmt.Errorf("plugin %s: section %q: a credit role filter requires a person entity kind", bundle.ID, section.ID)
 			}
 			for field, value := range section.Source.FieldFilters {
 				fieldType, declared := mediaFields[field]
@@ -461,7 +474,7 @@ func ValidateBundle(bundle Bundle) error {
 					return fmt.Errorf("plugin %s: section %q filters media field %q of type %q: %w", bundle.ID, section.ID, field, fieldType, err)
 				}
 			}
-			if filter := section.Source.EntityFilter; filter != nil && !kinds[filter.Kind] {
+			if filter := section.Source.EntityFilter; filter != nil && kindArchetypes[filter.Kind] == "" {
 				return fmt.Errorf("plugin %s: section %q entity filter names undeclared entity kind %q", bundle.ID, section.ID, filter.Kind)
 			}
 			if len(section.FilterOptions) > 0 && section.Kind != "filter-bar" {
@@ -652,7 +665,7 @@ func ValidateBundle(bundle Bundle) error {
 			return fmt.Errorf("plugin %s: scraper %q: %w", bundle.ID, scraper.ID, err)
 		}
 		for _, entityMap := range scraper.EntityMaps {
-			if !kinds[entityMap.Kind] {
+			if kindArchetypes[entityMap.Kind] == "" {
 				return fmt.Errorf("plugin %s: scraper %q entity map targets undeclared kind %q", bundle.ID, scraper.ID, entityMap.Kind)
 			}
 			if err := validateEntityMapResponsePaths(entityMap); err != nil {
@@ -1113,6 +1126,14 @@ func validateSource(source SourceSpec) error {
 	}
 	if source.Kind != "entity-items" && source.EntityKind != "" {
 		return fmt.Errorf("source kind %q does not take an entity kind", source.Kind)
+	}
+	if source.CreditRole != "" {
+		if source.Kind != "entity-items" {
+			return fmt.Errorf("source kind %q does not take a credit role filter", source.Kind)
+		}
+		if !slices.Contains(creditRoles, source.CreditRole) {
+			return fmt.Errorf("unknown credit role %q", source.CreditRole)
+		}
 	}
 	if source.Seed != "" && source.Kind != "random" {
 		return fmt.Errorf("source kind %q does not take a seed (allowed on: random)", source.Kind)

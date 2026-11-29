@@ -158,6 +158,14 @@ func ControlPolicies() []string
 
 ControlPolicies returns the fixed Manager access posture vocabulary.
 
+## func CreditRoles
+
+```go
+func CreditRoles() []string
+```
+
+CreditRoles returns the fixed credit role filters for person entity-items Sources.
+
 ## func DirectoryValues
 
 ```go
@@ -189,6 +197,22 @@ func FilterableSourceKinds() []string
 ```
 
 FilterableSourceKinds returns the Source kinds that accept FieldFilters: the whole-catalog feeds, where "the items whose field equals this value" is a meaningful narrowing of an otherwise unscoped list.
+
+## func GridProgressFilters
+
+```go
+func GridProgressFilters() []string
+```
+
+GridProgressFilters returns the fixed playback progress states a grid can select.
+
+## func GridSortKeys
+
+```go
+func GridSortKeys() []string
+```
+
+GridSortKeys returns the fixed sort keys a grid can declare.
 
 ## func ImportCategories
 
@@ -2196,6 +2220,12 @@ type SectionSpec struct {
 	Title       LocaleString
 	ArtworkSlot string
 	Source      SourceSpec
+	// ProgressFilter selects one of GridProgressFilters on a grid Section.
+	// Empty includes all playback progress states.
+	ProgressFilter string `json:",omitempty"`
+	// SortKey selects one of GridSortKeys on a grid Section.
+	// Empty preserves the Source's default order.
+	SortKey string `json:",omitempty"`
 	// FilterOptions declares a "filter-bar" Section's selectable filter
 	// affordances: each option, when selected, narrows the adjacent
 	// Section's Source by equality on one declared text Media field —
@@ -2286,6 +2316,10 @@ type SourceSpec struct {
 	// EntityKind names the declared Entity Kind an "entity-items" Source
 	// lists (the browse-grid case); empty for every other Source kind.
 	EntityKind string
+	// CreditRole narrows an "entity-items" Source for a declared person
+	// archetype to people with a credit matching one of CreditRoles.
+	// Empty leaves the source unfiltered by role.
+	CreditRole string `json:",omitempty"`
 	// FieldFilters narrows a catalog feed by declared Bundle.MediaFields.
 	// Equality values use the field's native shape: string for text/url,
 	// JSON number for number, RFC3339/date string or time.Time for date,

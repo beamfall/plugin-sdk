@@ -78,6 +78,22 @@ plugin Entity Kinds relate to it).
   endpoint + URL templates; `exif` is the lone local-file kind and runs in
   the scan pass instead of the network identification pipeline.
 
+## Configuring shelves and grids
+
+An `entity-items` source targeting a declared `person` archetype can set
+`CreditRole` to `author` or `narrator`. Two shelves can use the same entity kind
+and request different roles. Each shelf then requires an exact role match, so
+a credit without a role does not qualify. Leave `CreditRole` empty to include
+people without filtering by role.
+
+A grid section can set `ProgressFilter` to `not-started`, `in-progress`, or
+`finished` for the current profile. Leave it empty to include every progress
+state. Set `SortKey` to an entry in
+[`GridSortKeys()`](reference/sdk.md#func-gridsortkeys), which includes `author`,
+`series-order`, `recently-added`, and `recently-played`. Leave it empty to
+use the source's default order. Using these settings requires a host that
+supports them.
+
 ## Implementing the scan seam
 
 `FilenameParser.Parse(path, probe)` returns the best-guess `ParsedMedia` for

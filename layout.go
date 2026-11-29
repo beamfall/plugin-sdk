@@ -6,6 +6,20 @@ var sectionKinds = []string{"hero", "shelf", "grid", "list", "info", "filter-bar
 // client primitives, parameterized by card style, artwork slot, label, source.
 func SectionKinds() []string { return copySlice(sectionKinds) }
 
+var gridProgressFilters = []string{"not-started", "in-progress", "finished"}
+
+// GridProgressFilters returns the fixed playback progress states a grid can select.
+func GridProgressFilters() []string { return copySlice(gridProgressFilters) }
+
+var gridSortKeys = []string{
+	"title", "year", "added", "duration", "last-watched", "random",
+	"rating", "release-date", "audience-score", "plays",
+	"author", "series-order", "recently-added", "recently-played",
+}
+
+// GridSortKeys returns the fixed sort keys a grid can declare.
+func GridSortKeys() []string { return copySlice(gridSortKeys) }
+
 var playbackAffordances = []string{"resume", "direct-play", "airplay"}
 
 // PlaybackAffordances returns the fixed playback-affordances Section
@@ -66,6 +80,12 @@ type SectionSpec struct {
 	Title       LocaleString
 	ArtworkSlot string
 	Source      SourceSpec
+	// ProgressFilter selects one of GridProgressFilters on a grid Section.
+	// Empty includes all playback progress states.
+	ProgressFilter string `json:",omitempty"`
+	// SortKey selects one of GridSortKeys on a grid Section.
+	// Empty preserves the Source's default order.
+	SortKey string `json:",omitempty"`
 	// FilterOptions declares a "filter-bar" Section's selectable filter
 	// affordances: each option, when selected, narrows the adjacent
 	// Section's Source by equality on one declared text Media field —

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- CORE-3651 adds optional person credit-role filters to `entity-items` sources and optional
+  playback progress filters and sort keys to grid sections. The SDK validates each against a
+  fixed vocabulary. Core support is required for these settings to affect rendered layouts.
 - `ScraperSpec.SearchTemplate` supports `{query.lucene}`, which escapes the free-text search query
   for Apache Lucene query parser syntax before transport escaping.
 - `ParseContext.FamilyScope` carries the Library's plugin-declared family scope (`""` when absent or
