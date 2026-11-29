@@ -1159,3 +1159,33 @@ func TestValidateBundleLuceneQueryPlaceholder(t *testing.T) {
 	}}
 	wantBundleError(t, childList, "uses {query.lucene} outside SearchTemplate")
 }
+
+// TestValidateBundleScraperDocumentMap: a DocumentMap is rss-only, names
+// known kinds and XML element and attribute names, and only a transcript may
+// route its text into a declared text MediaField (CORE-2965).
+func TestValidateBundleScraperDocumentMap(t *testing.T) {
+	rssBundle := func(documents map[string]DocumentMapping) Bundle {
+		b := scraperBundle()
+		b.Scrapers[0].Kind = "rss"
+		b.Scrapers[0].DocumentMap = documents
+		b.MediaFields = append(b.MediaFields, FieldSpec{Name: "transcript", Type: "text", Searchable: true})
+		return b
+	}
+	valid := rssBundle(map[string]DocumentMapping{
+		DocumentKindChapters:   {Element: "podcast:chapters"},
+		DocumentKindTranscript: {Element: "podcast:transcript", URLAttribute: "url", TypeAttribute: "type", TextField: "transcript"},
+	})
+	if err := ValidateBundle(valid); err != nil {
+		t.Fatalf("ValidateBundle rejected a valid document map: %v", err)
+	}
+
+	offRSS := rssBundle(map[string]DocumentMapping{DocumentKindChapters: {Element: "podcast:chapters"}})
+	offRSS.Scrapers[0].Kind = "http-json"
+	wantBundleError(t, offRSS, "only rss scrapers support")
+	wantBundleError(t, rssBundle(map[string]DocumentMapping{"artwork": {Element: "x:art"}}), `document map kind "artwork"`)
+	wantBundleError(t, rssBundle(map[string]DocumentMapping{DocumentKindChapters: {}}), "must be an XML element name")
+	wantBundleError(t, rssBundle(map[string]DocumentMapping{DocumentKindChapters: {Element: "a b"}}), "must be an XML element name")
+	wantBundleError(t, rssBundle(map[string]DocumentMapping{DocumentKindChapters: {Element: "x:c", URLAttribute: "u rl"}}), "must be an XML attribute name")
+	wantBundleError(t, rssBundle(map[string]DocumentMapping{DocumentKindChapters: {Element: "x:c", TextField: "transcript"}}), "only transcripts support")
+	wantBundleError(t, rssBundle(map[string]DocumentMapping{DocumentKindTranscript: {Element: "x:t", TextField: "missing"}}), "must name a declared text MediaField")
+}

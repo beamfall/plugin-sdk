@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- CORE-2965 adds `ScraperSpec.DocumentMap`: an `rss` scraper names the item elements that link a
+  `chapters` document or a `transcript`, and may route the transcript's plain text into a declared
+  text MediaField so it is searchable. Hosts fetch the documents within their own egress limits;
+  hosts that predate it ignore the map.
 - CORE-3660 lets grid sections declare listener-selectable progress filters and sort keys with
   defaults. `any` leaves progress unfiltered, and each `person-relation` sort choice carries its
   own credit role. Hosts need to support the new settings to render the controls.

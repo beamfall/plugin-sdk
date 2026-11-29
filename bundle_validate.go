@@ -583,6 +583,9 @@ func ValidateBundle(bundle Bundle) error {
 		if err := validateReferenceDocuments(scraper, configFields); err != nil {
 			return fmt.Errorf("plugin %s: scraper %q %w", bundle.ID, scraper.ID, err)
 		}
+		if err := validateDocumentMap(scraper, mediaFields); err != nil {
+			return fmt.Errorf("plugin %s: scraper %q %w", bundle.ID, scraper.ID, err)
+		}
 		if err := validateCredentialHelp(scraper); err != nil {
 			return fmt.Errorf("plugin %s: scraper %q %w", bundle.ID, scraper.ID, err)
 		}
@@ -1404,6 +1407,39 @@ const maxReferenceDocumentCacheHours = 8760
 
 // validateReferenceDocuments checks a scraper's reference documents and that
 // every {ref.<name>:<path>} placeholder in its maps names one of them.
+var documentElementPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*(:[A-Za-z_][A-Za-z0-9_.-]*)?$`)
+
+var documentAttributePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.:-]*$`)
+
+func validateDocumentMap(scraper ScraperSpec, mediaFields map[string]string) error {
+	if len(scraper.DocumentMap) > 0 && scraper.Kind != "rss" {
+		return fmt.Errorf("declares a document map, which only rss scrapers support")
+	}
+	for kind, mapping := range scraper.DocumentMap {
+		if !slices.Contains(DocumentKinds(), kind) {
+			return fmt.Errorf("document map kind %q is not one of %s", kind, strings.Join(DocumentKinds(), ", "))
+		}
+		if !documentElementPattern.MatchString(mapping.Element) {
+			return fmt.Errorf("document map %q element %q must be an XML element name", kind, mapping.Element)
+		}
+		for _, attr := range []string{mapping.URLAttribute, mapping.TypeAttribute} {
+			if attr != "" && !documentAttributePattern.MatchString(attr) {
+				return fmt.Errorf("document map %q attribute %q must be an XML attribute name", kind, attr)
+			}
+		}
+		if mapping.TextField == "" {
+			continue
+		}
+		if kind != DocumentKindTranscript {
+			return fmt.Errorf("document map %q declares a text field, which only transcripts support", kind)
+		}
+		if mediaFields[mapping.TextField] != "text" {
+			return fmt.Errorf("document map %q text field %q must name a declared text MediaField", kind, mapping.TextField)
+		}
+	}
+	return nil
+}
+
 func validateReferenceDocuments(scraper ScraperSpec, configFields map[string]bool) error {
 	if len(scraper.ReferenceDocuments) > 0 && scraper.Kind != "http-json" {
 		return fmt.Errorf("declares reference documents, which only http-json scrapers support")

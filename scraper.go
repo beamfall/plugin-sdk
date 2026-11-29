@@ -333,6 +333,42 @@ type ScraperSpec struct {
 	// Declarative only: the SDK records the guid source, core writes the
 	// resolved value as the item's External ID at apply time.
 	ArchiveBackfillGUIDPath string
+	// DocumentMap declares the remote documents a feed item links for its
+	// Media item, keyed by document kind (one of DocumentKinds): which item
+	// element carries the link and, for a transcript, which declared text
+	// MediaField receives its plain text so the transcript is searchable.
+	// The host fetches each linked document inside its egress protections
+	// and size limits; the plugin only names elements. "rss" scrapers only.
+	DocumentMap map[string]DocumentMapping
+}
+
+// Document kinds a ScraperSpec.DocumentMap may declare.
+const (
+	// DocumentKindChapters is a JSON chapters document; the host turns its
+	// chapters into the Media item's chapter Markers.
+	DocumentKindChapters = "chapters"
+	// DocumentKindTranscript is a transcript (SRT, WebVTT, JSON segments,
+	// HTML or plain text); the host serves it with the item's timed text.
+	DocumentKindTranscript = "transcript"
+)
+
+// DocumentKinds lists the document kinds a DocumentMap may declare.
+func DocumentKinds() []string {
+	return []string{DocumentKindChapters, DocumentKindTranscript}
+}
+
+// DocumentMapping names where a feed item links one kind of remote
+// document. Element is the item child element as written in the feed,
+// prefix included ("podcast:transcript"); every matching child is one
+// candidate link and the host picks among them. URLAttribute and
+// TypeAttribute name the attributes carrying the link and its media type
+// ("url" and "type" when empty). TextField, for a transcript only, names a
+// declared text MediaField that receives the transcript's plain text.
+type DocumentMapping struct {
+	Element       string
+	URLAttribute  string
+	TypeAttribute string
+	TextField     string
 }
 
 // ChildListing describes one level of rows below a scraper search candidate.
