@@ -19,23 +19,33 @@ nonempty role on any other source or entity archetype.
 - **WHEN** a source specifies an unknown role or specifies a role outside a person `entity-items` source
 - **THEN** bundle validation rejects it
 
-### Requirement: Grids can declare playback progress and sort order
+### Requirement: Grids can declare a playback progress filter
 
 A grid MAY set `ProgressFilter` to `not-started`, `in-progress`, or `finished`. An empty value
-SHALL leave all progress states eligible. A grid MAY set `SortKey` to a fixed browse sort key
+SHALL leave all progress states eligible. The SDK SHALL reject unknown progress filters and
+reject a nonempty progress filter on any other section kind.
+
+#### Scenario: Grid declares a progress state
+
+- **WHEN** a grid declares `in-progress`
+- **THEN** bundle validation accepts it
+
+### Requirement: Grids can declare a sort key
+
+A grid MAY set `SortKey` to a fixed browse sort key
 (`title`, `year`, `added`, `duration`, `last-watched`, `random`, `rating`, `release-date`,
 `audience-score`, `plays`) or to `author`, `series-order`, `recently-added`, or `recently-played`.
-An empty sort key SHALL retain the existing order. The SDK SHALL reject unknown values or a
-nonempty grid setting on another section kind.
+An empty value SHALL retain the source's default order. The SDK SHALL reject unknown sort keys
+and reject a nonempty sort key on any other section kind.
 
 #### Scenario: Grid declares both options
 
 - **WHEN** a grid declares `in-progress` and `recently-played`
 - **THEN** bundle validation accepts it
 
-#### Scenario: Grid setting is invalid
+#### Scenario: Sort keys are fixed
 
-- **WHEN** a section declares an unknown progress filter or sort key, or a non-grid section sets either field
+- **WHEN** a grid declares a sort expression such as `field:author`
 - **THEN** bundle validation rejects it
 
 ### Requirement: SDK bundles preserve optional layout settings in JSON
