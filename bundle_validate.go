@@ -391,6 +391,26 @@ func ValidateBundle(bundle Bundle) error {
 		}
 	}
 
+	if len(bundle.CreditRoles) > maxCreditRoles {
+		return fmt.Errorf("plugin %s: at most %d credit roles may be declared", bundle.ID, maxCreditRoles)
+	}
+	creditRoles := map[string]bool{}
+	for _, role := range bundle.CreditRoles {
+		if !bundleSlugPattern.MatchString(role.ID) {
+			return fmt.Errorf("plugin %s: credit role ID %q must be a lowercase slug", bundle.ID, role.ID)
+		}
+		if creditRoles[role.ID] {
+			return fmt.Errorf("plugin %s: duplicate credit role ID %q", bundle.ID, role.ID)
+		}
+		if len(role.Label) == 0 {
+			return fmt.Errorf("plugin %s: credit role %q label is required", bundle.ID, role.ID)
+		}
+		if err := validateLocaleString(role.Label); err != nil {
+			return fmt.Errorf("plugin %s: credit role %q label: %w", bundle.ID, role.ID, err)
+		}
+		creditRoles[role.ID] = true
+	}
+
 	layoutIDs := map[string]bool{}
 	layoutArchetypes := map[string]bool{}
 	browseCount := 0
@@ -440,14 +460,24 @@ func ValidateBundle(bundle Bundle) error {
 			if !slices.Contains(SectionKinds(), section.Kind) {
 				return fmt.Errorf("plugin %s: section %q uses unknown kind %q", bundle.ID, section.ID, section.Kind)
 			}
-			if section.Kind != "grid" && (section.ProgressFilter != "" || section.SortKey != "") {
-				return fmt.Errorf("plugin %s: section %q: only grid sections take a progress filter or sort key", bundle.ID, section.ID)
+			if section.Kind != "grid" && (section.ProgressFilter != "" || section.SortKey != "" || section.SortCreditRole != "") {
+				return fmt.Errorf("plugin %s: section %q: only grid sections take a progress filter, sort key, or sort credit role", bundle.ID, section.ID)
 			}
 			if section.ProgressFilter != "" && !slices.Contains(gridProgressFilters, section.ProgressFilter) {
 				return fmt.Errorf("plugin %s: section %q uses unknown progress filter %q", bundle.ID, section.ID, section.ProgressFilter)
 			}
 			if section.SortKey != "" && !slices.Contains(gridSortKeys, section.SortKey) {
 				return fmt.Errorf("plugin %s: section %q uses unknown sort key %q", bundle.ID, section.ID, section.SortKey)
+			}
+			if section.SortKey == "person-relation" {
+				if section.SortCreditRole == "" {
+					return fmt.Errorf("plugin %s: section %q: person-relation sort requires a credit role", bundle.ID, section.ID)
+				}
+				if !creditRoles[section.SortCreditRole] {
+					return fmt.Errorf("plugin %s: section %q sorts by undeclared credit role %q", bundle.ID, section.ID, section.SortCreditRole)
+				}
+			} else if section.SortCreditRole != "" {
+				return fmt.Errorf("plugin %s: section %q: only person-relation sorts take a credit role", bundle.ID, section.ID)
 			}
 			if err := validateLocaleString(section.Title); err != nil {
 				return fmt.Errorf("plugin %s: section %q title: %w", bundle.ID, section.ID, err)
@@ -462,8 +492,13 @@ func ValidateBundle(bundle Bundle) error {
 			if section.Source.EntityKind != "" && sourceArchetype == "" {
 				return fmt.Errorf("plugin %s: section %q lists undeclared entity kind %q", bundle.ID, section.ID, section.Source.EntityKind)
 			}
-			if section.Source.CreditRole != "" && sourceArchetype != "person" {
-				return fmt.Errorf("plugin %s: section %q: a credit role filter requires a person entity kind", bundle.ID, section.ID)
+			if role := section.Source.CreditRole; role != "" {
+				if sourceArchetype != "person" {
+					return fmt.Errorf("plugin %s: section %q: a credit role filter requires a person entity kind", bundle.ID, section.ID)
+				}
+				if !creditRoles[role] {
+					return fmt.Errorf("plugin %s: section %q filters by undeclared credit role %q", bundle.ID, section.ID, role)
+				}
 			}
 			for field, value := range section.Source.FieldFilters {
 				fieldType, declared := mediaFields[field]
@@ -1127,13 +1162,8 @@ func validateSource(source SourceSpec) error {
 	if source.Kind != "entity-items" && source.EntityKind != "" {
 		return fmt.Errorf("source kind %q does not take an entity kind", source.Kind)
 	}
-	if source.CreditRole != "" {
-		if source.Kind != "entity-items" {
-			return fmt.Errorf("source kind %q does not take a credit role filter", source.Kind)
-		}
-		if !slices.Contains(creditRoles, source.CreditRole) {
-			return fmt.Errorf("unknown credit role %q", source.CreditRole)
-		}
+	if source.CreditRole != "" && source.Kind != "entity-items" {
+		return fmt.Errorf("source kind %q does not take a credit role filter", source.Kind)
 	}
 	if source.Seed != "" && source.Kind != "random" {
 		return fmt.Errorf("source kind %q does not take a seed (allowed on: random)", source.Kind)

@@ -158,14 +158,6 @@ func ControlPolicies() []string
 
 ControlPolicies returns the fixed Manager access posture vocabulary.
 
-## func CreditRoles
-
-```go
-func CreditRoles() []string
-```
-
-CreditRoles returns the fixed credit role filters for person entity-items Sources.
-
 ## func DirectoryValues
 
 ```go
@@ -677,6 +669,9 @@ type Bundle struct {
 	// Engagement declares the plugin's engagement posture.
 	Engagement  Engagement
 	EntityKinds []EntityKind
+	// CreditRoles declares up to 16 roles for person source filters and grid
+	// sorts. Role IDs are unique within this bundle. Empty declares no roles.
+	CreditRoles []CreditRoleSpec `json:",omitempty"`
 	// Layouts are the bundle's declarative Layouts: exactly one "browse"
 	// (the home Layout for plugin-bound Libraries) plus any number of
 	// "detail" Layouts, addressable by stable ID for entity detail views.
@@ -938,6 +933,19 @@ type CredentialHelp struct {
 ```
 
 CredentialHelp presents a scraper's AuthRef credential to the owner.
+
+## type CreditRoleSpec
+
+```go
+type CreditRoleSpec struct {
+	// ID is the lowercase slug used by credits, source filters, and grid sorts.
+	ID string
+	// Label is the required localized display name, with an English fallback.
+	Label LocaleString
+}
+```
+
+CreditRoleSpec declares one plugin-owned role on a person credit.
 
 ## type DirectoryMediaFileCount
 
@@ -2224,8 +2232,14 @@ type SectionSpec struct {
 	// Empty includes all playback progress states.
 	ProgressFilter string `json:",omitempty"`
 	// SortKey selects one of GridSortKeys on a grid Section.
+	// "person-relation" uses the name of a related person with SortCreditRole.
+	// "ordered-container-position" uses the resolved child position in a
+	// container whose kind declares OrderedChildren.
 	// Empty preserves the Source's default order.
 	SortKey string `json:",omitempty"`
+	// SortCreditRole names a Bundle.CreditRoles ID. Required for a
+	// "person-relation" sort and empty for every other sort key.
+	SortCreditRole string `json:",omitempty"`
 	// FilterOptions declares a "filter-bar" Section's selectable filter
 	// affordances: each option, when selected, narrows the adjacent
 	// Section's Source by equality on one declared text Media field —
@@ -2317,7 +2331,7 @@ type SourceSpec struct {
 	// lists (the browse-grid case); empty for every other Source kind.
 	EntityKind string
 	// CreditRole narrows an "entity-items" Source for a declared person
-	// archetype to people with a credit matching one of CreditRoles.
+	// archetype to people with a credit matching an ID in Bundle.CreditRoles.
 	// Empty leaves the source unfiltered by role.
 	CreditRole string `json:",omitempty"`
 	// FieldFilters narrows a catalog feed by declared Bundle.MediaFields.

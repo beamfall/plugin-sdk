@@ -80,19 +80,24 @@ plugin Entity Kinds relate to it).
 
 ## Configuring shelves and grids
 
+Declare up to 16 credit roles in `Bundle.CreditRoles`. Each role has a unique
+lowercase slug `ID` and a localized `Label` with an English fallback, such as
+`sdk.CreditRoleSpec{ID: "translator", Label: sdk.L("Translator")}`.
 An `entity-items` source targeting a declared `person` archetype can set
-`CreditRole` to `author` or `narrator`. Two shelves can use the same entity kind
-and request different roles. Each shelf then requires an exact role match, so
-a credit without a role does not qualify. Leave `CreditRole` empty to include
-people without filtering by role.
+`CreditRole` to a role ID from the same bundle. Two shelves can use the same
+entity kind and request different roles. Each shelf requires an exact role
+match. Leave `CreditRole` empty to include people across all roles, including
+people whose credits lack a role.
 
 A grid section can set `ProgressFilter` to `not-started`, `in-progress`, or
 `finished` for the current profile. Leave it empty to include every progress
 state. Set `SortKey` to an entry in
-[`GridSortKeys()`](reference/sdk.md#func-gridsortkeys), which includes `author`,
-`series-order`, `recently-added`, and `recently-played`. Leave it empty to
-use the source's default order. Using these settings requires a host that
-supports them.
+[`GridSortKeys()`](reference/sdk.md#func-gridsortkeys), or leave it empty to
+use the source's default order. The `person-relation` key sorts by the name of
+a related person with the credit role selected by `SortCreditRole`. This key
+requires a role ID from the same bundle. The `ordered-container-position` key
+uses the item's resolved child position in a container whose kind declares
+`OrderedChildren`. These options require host support.
 
 ## Implementing the scan seam
 

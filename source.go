@@ -123,10 +123,15 @@ func OptionalValueSourceKinds() map[string][]string {
 	return out
 }
 
-var creditRoles = []string{"author", "narrator"}
+const maxCreditRoles = 16
 
-// CreditRoles returns the fixed credit role filters for person entity-items Sources.
-func CreditRoles() []string { return copySlice(creditRoles) }
+// CreditRoleSpec declares one plugin-owned role on a person credit.
+type CreditRoleSpec struct {
+	// ID is the lowercase slug used by credits, source filters, and grid sorts.
+	ID string
+	// Label is the required localized display name, with an English fallback.
+	Label LocaleString
+}
 
 // SourceSpec is the canonical declarative Source reference.
 type SourceSpec struct {
@@ -135,7 +140,7 @@ type SourceSpec struct {
 	// lists (the browse-grid case); empty for every other Source kind.
 	EntityKind string
 	// CreditRole narrows an "entity-items" Source for a declared person
-	// archetype to people with a credit matching one of CreditRoles.
+	// archetype to people with a credit matching an ID in Bundle.CreditRoles.
 	// Empty leaves the source unfiltered by role.
 	CreditRole string `json:",omitempty"`
 	// FieldFilters narrows a catalog feed by declared Bundle.MediaFields.

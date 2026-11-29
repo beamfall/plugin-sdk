@@ -14,7 +14,7 @@ func GridProgressFilters() []string { return copySlice(gridProgressFilters) }
 var gridSortKeys = []string{
 	"title", "year", "added", "duration", "last-watched", "random",
 	"rating", "release-date", "audience-score", "plays",
-	"author", "series-order", "recently-added", "recently-played",
+	"person-relation", "ordered-container-position", "recently-added", "recently-played",
 }
 
 // GridSortKeys returns the fixed sort keys a grid can declare.
@@ -84,8 +84,14 @@ type SectionSpec struct {
 	// Empty includes all playback progress states.
 	ProgressFilter string `json:",omitempty"`
 	// SortKey selects one of GridSortKeys on a grid Section.
+	// "person-relation" uses the name of a related person with SortCreditRole.
+	// "ordered-container-position" uses the resolved child position in a
+	// container whose kind declares OrderedChildren.
 	// Empty preserves the Source's default order.
 	SortKey string `json:",omitempty"`
+	// SortCreditRole names a Bundle.CreditRoles ID. Required for a
+	// "person-relation" sort and empty for every other sort key.
+	SortCreditRole string `json:",omitempty"`
 	// FilterOptions declares a "filter-bar" Section's selectable filter
 	// affordances: each option, when selected, narrows the adjacent
 	// Section's Source by equality on one declared text Media field —

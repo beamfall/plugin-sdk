@@ -151,6 +151,9 @@ type Bundle struct {
 	// Engagement declares the plugin's engagement posture.
 	Engagement  Engagement
 	EntityKinds []EntityKind
+	// CreditRoles declares up to 16 roles for person source filters and grid
+	// sorts. Role IDs are unique within this bundle. Empty declares no roles.
+	CreditRoles []CreditRoleSpec `json:",omitempty"`
 	// Layouts are the bundle's declarative Layouts: exactly one "browse"
 	// (the home Layout for plugin-bound Libraries) plus any number of
 	// "detail" Layouts, addressable by stable ID for entity detail views.
