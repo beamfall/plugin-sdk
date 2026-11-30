@@ -1,12 +1,15 @@
 package sdk
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"log/slog"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -76,7 +79,7 @@ func TestLiveSourceProviderRoundTrip(t *testing.T) {
 			{SourceKey: "src-1", Start: from, End: from.Add(time.Hour), Title: "In"},
 			{SourceKey: "src-1", Start: from.Add(-2 * time.Hour), End: from.Add(-time.Hour), Title: "Out"},
 		},
-		origin: map[string]LiveOrigin{"loc-1": {URL: "https://origin.example/feed.ts"}},
+		origin: map[string]LiveOrigin{"loc-1": {URL: "https://origin.example/feed.ts", Headers: []OriginHeader{{"User-Agent", "test"}}}},
 	}
 	ctx := context.Background()
 	lineup, err := p.Lineup(ctx)
@@ -133,6 +136,8 @@ func TestScheduleWindowValidate(t *testing.T) {
 		{"empty", ScheduleWindow{From: from, To: from}, false},
 		{"reversed", ScheduleWindow{From: from, To: from.Add(-time.Hour)}, false},
 		{"zero", ScheduleWindow{}, false},
+		{"six hours back plus fourteen days", ScheduleWindow{From: from, To: from.Add(14*24*time.Hour + 6*time.Hour)}, true},
+		{"over max", ScheduleWindow{From: from, To: from.Add(MaxScheduleWindow + time.Nanosecond)}, false},
 		{"fifteen days", ScheduleWindow{From: from, To: from.Add(15 * 24 * time.Hour)}, false},
 	}
 	for _, tc := range cases {
@@ -146,8 +151,43 @@ func TestScheduleWindowValidate(t *testing.T) {
 	}
 }
 
+func TestLiveSourceValidate(t *testing.T) {
+	const locator = "opaque-handle"
+	cases := []struct {
+		name string
+		src  LiveSource
+		ok   bool
+	}{
+		{"minimal", LiveSource{Key: "k"}, true},
+		{"locator at max", LiveSource{Key: "k", Locator: strings.Repeat("l", MaxLocatorBytes)}, true},
+		{"locator over max", LiveSource{Key: "k", Locator: locator + strings.Repeat("l", MaxLocatorBytes)}, false},
+		{"bad key", LiveSource{Key: "a b", Locator: locator}, false},
+		{"empty key", LiveSource{Locator: locator}, false},
+	}
+	for _, tc := range cases {
+		err := tc.src.Validate()
+		if tc.ok {
+			if err != nil {
+				t.Errorf("%s: Validate() = %v, want nil", tc.name, err)
+			}
+			continue
+		}
+		if !errors.Is(err, ErrInvalidLiveSource) {
+			t.Errorf("%s: Validate() = %v, want ErrInvalidLiveSource", tc.name, err)
+		} else if strings.Contains(err.Error(), locator) {
+			t.Errorf("%s: error %q leaks the locator", tc.name, err)
+		}
+	}
+}
+
 func TestLiveOriginValidate(t *testing.T) {
 	const secret = "s3cr3t-token"
+	const u = "https://origin.example/f"
+	hdr := func(name, value string) []OriginHeader { return []OriginHeader{{Name: name, Value: value}} }
+	tooMany := make([]OriginHeader, MaxOriginHeaders+1)
+	for i := range tooMany {
+		tooMany[i] = OriginHeader{Name: fmt.Sprintf("X-H%d", i), Value: secret}
+	}
 	cases := []struct {
 		name   string
 		origin LiveOrigin
@@ -156,8 +196,12 @@ func TestLiveOriginValidate(t *testing.T) {
 		{"https", LiveOrigin{URL: "https://origin.example/live/feed.m3u8"}, true},
 		{"http with port and query", LiveOrigin{URL: "http://10.0.0.5:5004/auto/v7?t=" + secret}, true},
 		{"uppercase scheme", LiveOrigin{URL: "HTTPS://origin.example/feed"}, true},
-		{"bearer header", LiveOrigin{URL: "https://origin.example/f", AuthHeader: "Authorization", AuthValue: "Bearer " + secret}, true},
-		{"custom header with tab", LiveOrigin{URL: "https://origin.example/f", AuthHeader: "X-Api-Key", AuthValue: "a\tb" + secret}, true},
+		{"ipv6 host", LiveOrigin{URL: "http://[::1]:8080/feed"}, true},
+		{"bearer header", LiveOrigin{URL: u, Headers: hdr("Authorization", "Bearer "+secret)}, true},
+		{"client headers", LiveOrigin{URL: u, Headers: []OriginHeader{{"User-Agent", "VLC/3.0"}, {"Referer", "https://portal.example/"}}}, true},
+		{"value with tab", LiveOrigin{URL: u, Headers: hdr("X-Api-Key", "a\tb"+secret)}, true},
+		{"empty value", LiveOrigin{URL: u, Headers: hdr("X-Empty", "")}, true},
+		{"headers at max", LiveOrigin{URL: u, Headers: tooMany[:MaxOriginHeaders]}, true},
 		{"empty", LiveOrigin{}, false},
 		{"relative", LiveOrigin{URL: "/feed/" + secret}, false},
 		{"rtsp", LiveOrigin{URL: "rtsp://origin.example/" + secret}, false},
@@ -166,12 +210,21 @@ func TestLiveOriginValidate(t *testing.T) {
 		{"port only", LiveOrigin{URL: "https://:443/" + secret}, false},
 		{"userinfo", LiveOrigin{URL: "https://user:" + secret + "@origin.example/f"}, false},
 		{"unparsable", LiveOrigin{URL: "https://origin.example/%zz" + secret}, false},
-		{"header without value", LiveOrigin{URL: "https://origin.example/f", AuthHeader: "Authorization"}, false},
-		{"value without header", LiveOrigin{URL: "https://origin.example/f", AuthValue: secret}, false},
-		{"header with space", LiveOrigin{URL: "https://origin.example/f", AuthHeader: "Auth Header", AuthValue: secret}, false},
-		{"header with colon", LiveOrigin{URL: "https://origin.example/f", AuthHeader: "Authorization:", AuthValue: secret}, false},
-		{"value with CRLF", LiveOrigin{URL: "https://origin.example/f", AuthHeader: "Authorization", AuthValue: secret + "\r\nX-Evil: 1"}, false},
-		{"value with NUL", LiveOrigin{URL: "https://origin.example/f", AuthHeader: "Authorization", AuthValue: secret + "\x00"}, false},
+		{"too many headers", LiveOrigin{URL: u, Headers: tooMany}, false},
+		{"empty name", LiveOrigin{URL: u, Headers: hdr("", secret)}, false},
+		{"name with space", LiveOrigin{URL: u, Headers: hdr("Auth Header", secret)}, false},
+		{"name with colon", LiveOrigin{URL: u, Headers: hdr("Authorization:", secret)}, false},
+		{"value with CRLF", LiveOrigin{URL: u, Headers: hdr("Authorization", secret+"\r\nX-Evil: 1")}, false},
+		{"value with LF", LiveOrigin{URL: u, Headers: hdr("Authorization", secret+"\n")}, false},
+		{"value with NUL", LiveOrigin{URL: u, Headers: hdr("Authorization", secret+"\x00")}, false},
+		{"value with DEL", LiveOrigin{URL: u, Headers: hdr("Authorization", secret+"\x7f")}, false},
+	}
+	for _, name := range []string{"Host", "content-length", "Transfer-Encoding", "CONNECTION", "Upgrade", "TE", "Trailer", "Keep-Alive", "Proxy-Authorization", "proxy-connection"} {
+		cases = append(cases, struct {
+			name   string
+			origin LiveOrigin
+			ok     bool
+		}{"denied " + name, LiveOrigin{URL: u, Headers: hdr(name, secret)}, false})
 	}
 	for _, tc := range cases {
 		err := tc.origin.Validate()
@@ -193,24 +246,52 @@ func TestLiveOriginValidate(t *testing.T) {
 }
 
 func TestLiveOriginFormatRedacts(t *testing.T) {
-	const url, secret = "https://origin.example/live/user/pass/7.ts", "Bearer s3cr3t"
+	const url = "https://origin.example/live/user/pass/7.ts"
+	leaks := func(s string) bool {
+		return strings.Contains(s, url) || strings.Contains(s, "s3cr3t") || strings.Contains(s, "pass") || strings.Contains(s, "VLC")
+	}
 	origins := []LiveOrigin{
 		{URL: url},
-		{URL: url, AuthHeader: "Authorization", AuthValue: secret},
+		{URL: url, Headers: []OriginHeader{{"Authorization", "Bearer s3cr3t"}, {"User-Agent", "VLC/3.0"}}},
+	}
+	type holder struct {
+		Origin LiveOrigin
+		Ptr    *LiveOrigin
 	}
 	for _, o := range origins {
-		for _, verb := range []string{"%v", "%+v", "%s", "%#v", "%q"} {
-			got := fmt.Sprintf(verb, o)
-			if strings.Contains(got, url) || strings.Contains(got, "s3cr3t") || strings.Contains(got, "pass") {
-				t.Errorf("Sprintf(%s) = %q leaks the origin", verb, got)
+		var outputs []string
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%T %v", "%10.3s", "%-v"} {
+			outputs = append(outputs, fmt.Sprintf(verb, o), fmt.Sprintf(verb, &o))
+		}
+		h := holder{Origin: o, Ptr: &o}
+		outputs = append(outputs,
+			fmt.Sprintf("%+v", h), fmt.Sprintf("%#v", h), fmt.Sprintf("%v", []LiveOrigin{o}),
+			fmt.Sprintf("%v", o.Headers), fmt.Sprintf("%+v", o.Headers), fmt.Sprint(o), fmt.Sprintln(o))
+		for _, v := range []any{o, &o, h, o.Headers} {
+			data, err := json.Marshal(v)
+			if err != nil {
+				t.Fatalf("json.Marshal: %v", err)
+			}
+			outputs = append(outputs, string(data))
+		}
+		var buf bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&buf, nil))
+		logger.Info("tune", "origin", o, "ptr", &o, "holder", h)
+		logger.Info("tune", slog.Any("origin", o))
+		slog.New(slog.NewTextHandler(&buf, nil)).Info("tune", "origin", o, "holder", h)
+		outputs = append(outputs, buf.String())
+		for _, out := range outputs {
+			if leaks(out) {
+				t.Errorf("formatted origin leaks: %s", out)
 			}
 		}
-		if wrapped := fmt.Sprintf("%+v", struct{ O LiveOrigin }{o}); strings.Contains(wrapped, url) {
-			t.Errorf("nested format %q leaks the origin", wrapped)
-		}
 	}
-	if got := origins[1].String(); !strings.Contains(got, `"Authorization"`) {
-		t.Errorf("String() = %q, want the header name kept for debugging", got)
+	if got := origins[1].String(); !strings.Contains(got, `"Authorization"`) || !strings.Contains(got, `"User-Agent"`) {
+		t.Errorf("String() = %q, want header names kept for debugging", got)
+	}
+	data, _ := json.Marshal(origins[1])
+	if want := `{"URL":"[redacted]","Headers":[{"Name":"Authorization","Value":"[redacted]"},{"Name":"User-Agent","Value":"[redacted]"}]}`; string(data) != want {
+		t.Errorf("json = %s, want %s", data, want)
 	}
 }
 
@@ -218,7 +299,7 @@ func TestLiveOriginFormatRedacts(t *testing.T) {
 // vocabulary firewall: no exported type, function, method, constant,
 // variable, field or interface method names a domain concept.
 func TestExportedIdentifiersCarryNoDomainWords(t *testing.T) {
-	banned := []string{"channel", "programme", "program", "show", "episode", "epg", "iptv", "guide"}
+	banned := []string{"channel", "programme", "program", "show", "episode", "epg", "iptv", "guide", "xmltv", "m3u", "xtream"}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

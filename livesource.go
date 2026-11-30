@@ -2,9 +2,12 @@ package sdk
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -25,28 +28,41 @@ import (
 // How core obtains the provider instance for a Library stays in core, as the
 // importer SourceResolver does. The data types here match core's
 // internal/livesource model field for field so core can alias them.
+//
+// LiveSourceProvider stays fixed. A later optional provider capability is a
+// separate interface that core discovers with a type assertion, as
+// ContextFilenameParser extends FilenameParser, so existing providers keep
+// compiling.
 
 // Host bounds for live source data. Core refuses a whole lineup that breaks
-// the key or size bounds, and repairs schedule data that breaks the slot
-// bounds by dropping or clipping slots (ADR-0244 D3).
+// the key, locator or size bounds, and repairs schedule data that breaks the
+// slot bounds by dropping or clipping slots (ADR-0244 D3).
 const (
 	// MaxLiveSourceKeyBytes caps a LiveSource.Key.
 	MaxLiveSourceKeyBytes = 128
+	// MaxLocatorBytes caps a LiveSource.Locator.
+	MaxLocatorBytes = 4096
 	// MaxLineupSources caps the Live Sources in one lineup.
 	MaxLineupSources = 5000
 	// MaxSlotsPerLiveSource caps the Schedule Slots core keeps per Live
 	// Source in one window.
 	MaxSlotsPerLiveSource = 2000
-	// MaxScheduleWindow is the longest ScheduleWindow core keeps or asks for.
-	MaxScheduleWindow = 14 * 24 * time.Hour
+	// MaxScheduleWindow is the longest ScheduleWindow core keeps or asks
+	// for: 6 hours back plus 14 days ahead.
+	MaxScheduleWindow = 14*24*time.Hour + 6*time.Hour
+	// MaxOriginHeaders caps LiveOrigin.Headers.
+	MaxOriginHeaders = 16
 )
 
 var (
+	// ErrInvalidLiveSource reports a LiveSource whose key or locator breaks
+	// the host bounds.
+	ErrInvalidLiveSource = errors.New("sdk: invalid live source")
 	// ErrInvalidScheduleWindow reports a window that is empty, reversed or
 	// longer than MaxScheduleWindow.
 	ErrInvalidScheduleWindow = errors.New("sdk: invalid schedule window")
 	// ErrInvalidLiveOrigin reports a LiveOrigin that core cannot open. Errors
-	// wrapping it never contain the origin URL or the auth value.
+	// wrapping it never contain the origin URL or a header value.
 	ErrInvalidLiveOrigin = errors.New("sdk: invalid live origin")
 	// ErrUnknownLocator is what Resolve returns, possibly wrapped, when the
 	// locator no longer names a Live Source the provider can open. Core then
@@ -60,8 +76,9 @@ var (
 type LiveSourceProvider interface {
 	// Lineup returns every Live Source the Library offers. Order does not
 	// matter: core orders the lineup by display number, then title, then
-	// key. Keys must be unique and pass ValidLiveSourceKey; core refuses
-	// the whole lineup otherwise, so an ingest never stores part of one.
+	// key. Every entry must pass LiveSource.Validate and keys must be
+	// unique; core refuses the whole lineup otherwise, so an ingest never
+	// stores part of one.
 	Lineup(ctx context.Context) ([]LiveSource, error)
 	// Schedule returns the Schedule Slots that overlap window for the Live
 	// Sources in the current lineup. Core drops slots with no duration or
@@ -71,9 +88,11 @@ type LiveSourceProvider interface {
 	Schedule(ctx context.Context, window ScheduleWindow) ([]ScheduleSlot, error)
 	// Resolve turns a LiveSource.Locator into the origin core opens at tune
 	// time. It returns ErrUnknownLocator, possibly wrapped, for a locator
-	// it no longer recognizes. Core validates the result with
-	// LiveOrigin.Validate, opens it through its egress gate, and keeps it
-	// only for the life of the tune.
+	// it no longer recognizes. Its error text must never contain the
+	// origin URL, a header value or a credential: core logs errors, and a
+	// LiveOrigin is redacted only while it stays a LiveOrigin. Core
+	// validates the result with LiveOrigin.Validate, opens it through its
+	// egress gate, and keeps it only for the life of the tune.
 	Resolve(ctx context.Context, locator string) (LiveOrigin, error)
 }
 
@@ -93,7 +112,7 @@ type LiveSource struct {
 	// by the host through its own egress limits. Empty means none.
 	ArtworkRef string
 	// Locator is the provider's opaque handle for the feed, passed back to
-	// Resolve at tune time. It must not be an origin URL or carry a
+	// Resolve at tune time, at most MaxLocatorBytes long. It must not be an origin URL or carry a
 	// credential: core stores it, so anything secret stays in the plugin's
 	// secure store and is added only by Resolve.
 	Locator string
@@ -101,6 +120,19 @@ type LiveSource struct {
 	// the Library; 0 means no limit. Core refuses a tune over the limit
 	// with a typed refusal.
 	MaxTunes int
+}
+
+// Validate returns ErrInvalidLiveSource, wrapped with a reason, when Key fails
+// ValidLiveSourceKey or Locator is longer than MaxLocatorBytes. The error names
+// the key but never the locator.
+func (s LiveSource) Validate() error {
+	if !ValidLiveSourceKey(s.Key) {
+		return fmt.Errorf("%w: invalid key %q", ErrInvalidLiveSource, s.Key)
+	}
+	if len(s.Locator) > MaxLocatorBytes {
+		return fmt.Errorf("%w: locator over %d bytes (key %q)", ErrInvalidLiveSource, MaxLocatorBytes, s.Key)
+	}
+	return nil
 }
 
 // ScheduleSlot is one Schedule Slot on a Live Source: what airs on it from
@@ -146,27 +178,50 @@ func (w ScheduleWindow) Validate() error {
 	return nil
 }
 
+// redacted replaces every secret in a formatted LiveOrigin or OriginHeader.
+const redacted = "[redacted]"
+
 // LiveOrigin is what Resolve returns: the origin core opens for one tune.
-// Both the URL and the auth value are secret. Core never stores, logs or
-// returns them to a client, and formatting a LiveOrigin with the fmt package
-// prints neither.
+// The URL and every header value are secret. Core never stores, logs or
+// returns them to a client. A LiveOrigin redacts them itself under every fmt
+// verb, encoding/json and log/slog, including as an exported field of another
+// struct. Go cannot call methods through an unexported struct field, so a
+// LiveOrigin held in one is printed raw by fmt: keep origins in local
+// variables or exported fields.
 type LiveOrigin struct {
 	// URL is the absolute http or https address of the feed. It must not
-	// carry user information; send credentials in the auth header.
+	// carry user information; send credentials in a header.
 	URL string
-	// AuthHeader is the name of an optional request header that
-	// authenticates to the origin ("Authorization"). Empty means none.
-	AuthHeader string
-	// AuthValue is the value of AuthHeader. It is set exactly when
-	// AuthHeader is.
-	AuthValue string
+	// Headers are request headers core sends to the origin, in order, such
+	// as Authorization, User-Agent or Referer. At most MaxOriginHeaders.
+	Headers []OriginHeader
+}
+
+// OriginHeader is one request header core sends to a live origin. Its Value
+// is secret and is redacted the same way a LiveOrigin is.
+type OriginHeader struct {
+	// Name is an HTTP header-name token. Hop-by-hop and framing headers
+	// (Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE,
+	// Trailer, Keep-Alive and any Proxy-*) are refused.
+	Name string
+	// Value may be empty and may not hold a control character other than
+	// horizontal tab.
+	Value string
+}
+
+// deniedOriginHeaders are the lower-case header names core sets itself or
+// that would change request framing or routing.
+var deniedOriginHeaders = []string{
+	"host", "content-length", "transfer-encoding", "connection",
+	"upgrade", "te", "trailer", "keep-alive",
 }
 
 // Validate reports whether core can open o. The URL must be an absolute http
-// or https URL with a host and no user information, and AuthHeader and
-// AuthValue must be set together, with a header-name token and a value free of
-// control characters. Errors wrap ErrInvalidLiveOrigin and never contain the
-// URL or the auth value.
+// or https URL with a host and no user information. There may be at most
+// MaxOriginHeaders headers; each Name must be a header-name token that is not
+// refused (see OriginHeader.Name), and each Value must be free of control
+// characters other than tab. Errors wrap ErrInvalidLiveOrigin, identify a
+// header by its position, and never contain the URL or a header value.
 func (o LiveOrigin) Validate() error {
 	u, err := url.Parse(o.URL)
 	switch {
@@ -178,26 +233,82 @@ func (o LiveOrigin) Validate() error {
 		return invalidLiveOrigin("URL has no host")
 	case u.User != nil:
 		return invalidLiveOrigin("URL carries user information")
-	case (o.AuthHeader == "") != (o.AuthValue == ""):
-		return invalidLiveOrigin("auth header and value must be set together")
-	case o.AuthHeader != "" && !isHeaderToken(o.AuthHeader):
-		return invalidLiveOrigin("auth header is not a header name")
-	case strings.ContainsFunc(o.AuthValue, isHeaderValueControl):
-		return invalidLiveOrigin("auth value has a control character")
+	case len(o.Headers) > MaxOriginHeaders:
+		return invalidLiveOrigin(fmt.Sprintf("more than %d headers", MaxOriginHeaders))
+	}
+	for i, h := range o.Headers {
+		lower := strings.ToLower(h.Name)
+		switch {
+		case !isHeaderToken(h.Name):
+			return invalidLiveOrigin(fmt.Sprintf("header %d name is not a header-name token", i))
+		case strings.HasPrefix(lower, "proxy-") || slices.Contains(deniedOriginHeaders, lower):
+			return invalidLiveOrigin(fmt.Sprintf("header %d name is reserved for core", i))
+		case strings.ContainsFunc(h.Value, isHeaderValueControl):
+			return invalidLiveOrigin(fmt.Sprintf("header %d value has a control character", i))
+		}
 	}
 	return nil
 }
 
-// String redacts o so a stray log line cannot leak the origin.
+// String describes o with the URL and header values redacted. Header names
+// are kept for debugging.
 func (o LiveOrigin) String() string {
-	if o.AuthHeader == "" {
-		return "sdk.LiveOrigin{URL: [redacted]}"
+	var b strings.Builder
+	b.WriteString("sdk.LiveOrigin{URL: " + redacted)
+	if len(o.Headers) > 0 {
+		b.WriteString(", Headers: [")
+		for i, h := range o.Headers {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			b.WriteString(h.String())
+		}
+		b.WriteString("]")
 	}
-	return fmt.Sprintf("sdk.LiveOrigin{URL: [redacted], AuthHeader: %q, AuthValue: [redacted]}", o.AuthHeader)
+	b.WriteString("}")
+	return b.String()
 }
 
-// GoString redacts o for the %#v verb, as String does for %v and %s.
-func (o LiveOrigin) GoString() string { return o.String() }
+// Format writes String for every fmt verb and flag, so no verb (%v, %+v,
+// %#v, %s, %q, %x, %d, ...) can print the URL or a header value.
+func (o LiveOrigin) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(o.String())) }
+
+// MarshalJSON encodes o with the URL and header values redacted.
+func (o LiveOrigin) MarshalJSON() ([]byte, error) {
+	headers := o.Headers
+	if headers == nil {
+		headers = []OriginHeader{}
+	}
+	return json.Marshal(struct {
+		URL     string
+		Headers []OriginHeader
+	}{redacted, headers})
+}
+
+// LogValue logs o as a group with the URL and header values redacted.
+func (o LiveOrigin) LogValue() slog.Value {
+	names := make([]string, len(o.Headers))
+	for i, h := range o.Headers {
+		names[i] = h.Name
+	}
+	return slog.GroupValue(slog.String("URL", redacted), slog.Any("Headers", names))
+}
+
+// String describes h with its value redacted.
+func (h OriginHeader) String() string { return fmt.Sprintf("%q: %s", h.Name, redacted) }
+
+// Format writes String for every fmt verb and flag.
+func (h OriginHeader) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(h.String())) }
+
+// MarshalJSON encodes h with its value redacted.
+func (h OriginHeader) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct{ Name, Value string }{h.Name, redacted})
+}
+
+// LogValue logs h as a group with its value redacted.
+func (h OriginHeader) LogValue() slog.Value {
+	return slog.GroupValue(slog.String("Name", h.Name), slog.String("Value", redacted))
+}
 
 // ValidLiveSourceKey reports whether key is a non-empty, valid UTF-8 token of
 // at most MaxLiveSourceKeyBytes bytes with no space or non-printable rune.
