@@ -15,7 +15,9 @@ lists it in `FeatureEligibility` SHALL be valid; core uses it to decide which pl
 
 The SDK SHALL publish a `LiveSourceProvider` interface with `Lineup`, which returns the Library's
 Live Sources; `Schedule`, which returns Schedule Slots for a `ScheduleWindow`; and `Resolve`, which
-turns a Live Source locator into a `LiveOrigin` at tune time.
+turns a Live Source locator into a `LiveOrigin` at tune time. `Resolve` error text SHALL NOT contain
+the origin URL, a header value or a credential. A later optional provider capability SHALL be a
+separate interface that core discovers by type assertion, so `LiveSourceProvider` stays fixed.
 
 #### Scenario: Provider implemented by a plugin
 
@@ -39,7 +41,7 @@ match core's `internal/livesource` model.
 `ValidLiveSourceKey` SHALL accept a key only when it is non-empty, valid UTF-8, at most
 `MaxLiveSourceKeyBytes` (128) bytes, and holds no space or non-printable rune.
 `ScheduleWindow.Validate` SHALL reject a window whose end is not after its start or which is longer
-than `MaxScheduleWindow` (14 days) with `ErrInvalidScheduleWindow`.
+than `MaxScheduleWindow` (6 hours back plus 14 days ahead, 14d6h) with `ErrInvalidScheduleWindow`.
 
 #### Scenario: Key with a space
 
@@ -48,16 +50,37 @@ than `MaxScheduleWindow` (14 days) with `ErrInvalidScheduleWindow`.
 
 #### Scenario: Window longer than the bound
 
-- **WHEN** a window spans 15 days
+- **WHEN** a window spans 14 days 6 hours and one nanosecond
 - **THEN** `Validate` returns `ErrInvalidScheduleWindow`
+
+### Requirement: Live source locators are bounded
+
+`LiveSource.Validate` SHALL reject an invalid key or a locator longer than `MaxLocatorBytes` (4096)
+with `ErrInvalidLiveSource`, and its error SHALL NOT contain the locator.
+
+#### Scenario: Oversized locator
+
+- **WHEN** a Live Source's locator is 4097 bytes
+- **THEN** `Validate` returns `ErrInvalidLiveSource` and the error text does not contain the locator
+
+### Requirement: Live origins are validated
+
+`LiveOrigin.Validate` SHALL accept only an absolute `http` or `https` URL with a host and no user
+information, and at most `MaxOriginHeaders` (16) `OriginHeader` entries. Each header name SHALL be
+a token and SHALL NOT be Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer,
+Keep-Alive or a Proxy- header (case-insensitive); each value SHALL hold no control character other
+than tab.
+
+#### Scenario: Request-framing header
+
+- **WHEN** a provider resolves to an origin with a `Transfer-Encoding` or `Proxy-Authorization` header
+- **THEN** `Validate` returns `ErrInvalidLiveOrigin`
 
 ### Requirement: Live origins stay secret
 
-`LiveOrigin.Validate` SHALL accept only an absolute `http` or `https` URL with a host and no user
-information, and SHALL require `AuthHeader` and `AuthValue` to be set together, with a header-name
-token and a value free of control characters. Its errors SHALL wrap `ErrInvalidLiveOrigin` and SHALL
-NOT contain the URL or the auth value. Formatting a `LiveOrigin` with `%v`, `%+v`, `%s` or `%#v`
-SHALL NOT print the URL or the auth value.
+`LiveOrigin.Validate` errors SHALL wrap `ErrInvalidLiveOrigin` and SHALL NOT contain the URL or a header
+value. Every header value is secret: no `fmt` verb, `json.Marshal` or `slog` handler SHALL print the
+URL or a header value of a `LiveOrigin` or `OriginHeader`.
 
 #### Scenario: Origin with credentials in the URL
 
@@ -66,13 +89,13 @@ SHALL NOT print the URL or the auth value.
 
 #### Scenario: Origin formatted into a log line
 
-- **WHEN** a `LiveOrigin` is formatted with `%+v`
-- **THEN** the output contains neither its URL nor its auth value
+- **WHEN** a `LiveOrigin` is formatted with any `fmt` verb, marshalled to JSON or logged with `slog`
+- **THEN** the output contains neither its URL nor any header value
 
 ### Requirement: Live source identifiers use no domain words
 
 Exported SDK identifiers SHALL NOT contain the words channel, programme, program, show, episode,
-EPG, IPTV or guide.
+EPG, IPTV, guide, XMLTV, M3U or Xtream.
 
 #### Scenario: Identifier vocabulary check
 

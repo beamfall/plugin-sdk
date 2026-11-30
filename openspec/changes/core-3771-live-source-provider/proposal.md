@@ -15,12 +15,14 @@ SDK vocabulary for that hand-off, named by shape so core and the SDK stay free o
   lists it offers a live source provider for its Libraries.
 - Add the `LiveSourceProvider` compiled hook: `Lineup`, `Schedule` for a window, and `Resolve` of a
   locator to a `LiveOrigin`.
-- Add the data types `LiveSource`, `ScheduleSlot`, `ScheduleWindow` and `LiveOrigin`, whose fields
-  match core's `internal/livesource` model so core can alias them.
-- Publish the host bounds (`MaxLiveSourceKeyBytes`, `MaxLineupSources`, `MaxSlotsPerLiveSource`,
-  `MaxScheduleWindow`), `ValidLiveSourceKey`, `ScheduleWindow.Validate` and `LiveOrigin.Validate`.
-  `LiveOrigin` redacts itself when formatted and its validation errors never echo the URL or the
-  auth value.
+- Add the data types `LiveSource`, `ScheduleSlot`, `ScheduleWindow`, `LiveOrigin` and
+  `OriginHeader`, whose lineup and slot fields match core's `internal/livesource` model so core can
+  alias them.
+- Publish the host bounds (`MaxLiveSourceKeyBytes`, `MaxLocatorBytes`, `MaxLineupSources`,
+  `MaxSlotsPerLiveSource`, `MaxScheduleWindow` of 14d6h, `MaxOriginHeaders`), `ValidLiveSourceKey`,
+  `LiveSource.Validate`, `ScheduleWindow.Validate` and `LiveOrigin.Validate`. `LiveOrigin` carries
+  up to 16 request headers, all treated as secret: it redacts itself under every `fmt` verb, in
+  JSON and in `slog`, and its validation errors never echo the URL or a header value.
 
 ## Non-goals
 
