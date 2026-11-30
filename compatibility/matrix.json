@@ -12,8 +12,8 @@
   {
     "consumerID": "audiobook",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "2d265489a77fa0c54e61a00e575b762ecbaef343",
-    "consumerDigest": "sha256:42b06c5c09c551ba974d879cd36ddcb2cec910223909435a763bc702795049d2",
+    "consumerRevision": "45e509e22b7d49b73026cfc568e80d3772c59767",
+    "consumerDigest": "sha256:e5014fc0be669e4b086c0e6e9ca72cf3f06f29b29d8176cb16a5f40db8e6db1f",
     "sdkVersion": "0.4.7",
     "sdkFloor": "0.4.7",
     "sdkCeiling": "0.4.7",
@@ -82,8 +82,8 @@
   {
     "consumerID": "podcasts",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "7328de27a2f72ae6983fadfe78bab3eeeed28c2f",
-    "consumerDigest": "sha256:b4de08fb53e732e17b6572d81a3f554e7016f12b221b638c9a776f6d5c4d2409",
+    "consumerRevision": "c5cf051dddd7a83c95f95e6338c4f018e0ec5af6",
+    "consumerDigest": "sha256:16c1e5741824da895f53b6fc6034009ea6c19a6a9dd0773265332570658315fb",
     "sdkVersion": "0.4.7",
     "sdkFloor": "0.4.7",
     "sdkCeiling": "0.4.7",
