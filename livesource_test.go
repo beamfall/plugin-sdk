@@ -158,7 +158,11 @@ func TestLiveSourceValidate(t *testing.T) {
 		src  LiveSource
 		ok   bool
 	}{
-		{"minimal", LiveSource{Key: "k"}, true},
+		{"minimal", LiveSource{Key: "k", Locator: "l"}, true},
+		{"missing locator", LiveSource{Key: "k"}, false},
+		{"origin URL locator", LiveSource{Key: "k", Locator: "http://tuner.lan/stream/4"}, false},
+		{"credential locator", LiveSource{Key: "k", Locator: "user:pass@tuner"}, false},
+		{"spaced locator", LiveSource{Key: "k", Locator: "a b"}, false},
 		{"locator at max", LiveSource{Key: "k", Locator: strings.Repeat("l", MaxLocatorBytes)}, true},
 		{"locator over max", LiveSource{Key: "k", Locator: locator + strings.Repeat("l", MaxLocatorBytes)}, false},
 		{"bad key", LiveSource{Key: "a b", Locator: locator}, false},
@@ -354,4 +358,32 @@ func exportedDeclNames(file *ast.File) []string {
 		return true
 	})
 	return names
+}
+
+func TestValidLiveSourceLocator(t *testing.T) {
+	cases := []struct {
+		name    string
+		locator string
+		ok      bool
+	}{
+		{"opaque", "loc-1", true},
+		{"unicode printable", "chaîne-7", true},
+		{"at max", strings.Repeat("x", MaxLocatorBytes), true},
+		{"empty", "", false},
+		{"over max", strings.Repeat("x", MaxLocatorBytes+1), false},
+		{"origin URL", "http://tuner.lan/stream/4", false},
+		{"scheme separator", "a://b", false},
+		{"credential", "user:pass@tuner", false},
+		{"bare at", "@", false},
+		{"space", "a b", false},
+		{"tab", "a\tb", false},
+		{"control char", "a\x00", false},
+		{"invalid UTF-8", "a\xffb", false},
+		{"non-printable rune", "a\u200bb", false},
+	}
+	for _, tc := range cases {
+		if got := ValidLiveSourceLocator(tc.locator); got != tc.ok {
+			t.Errorf("%s: ValidLiveSourceLocator = %v, want %v", tc.name, got, tc.ok)
+		}
+	}
 }

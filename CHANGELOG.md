@@ -11,8 +11,8 @@ compatibility identity.
   address, opaque locator, concurrent-tune limit), whose `Schedule` returns `ScheduleSlot` values
   for a `ScheduleWindow`, and whose `Resolve` turns a locator into a `LiveOrigin` (http or https URL
   plus up to 16 `OriginHeader` request headers; request-framing and Proxy- headers are refused) at
-  tune time. `ValidLiveSourceKey`, `LiveSource.Validate`, `ScheduleWindow.Validate`,
-  `LiveOrigin.Validate` and the `MaxLiveSourceKeyBytes`, `MaxLocatorBytes` (4096),
+  tune time. `ValidLiveSourceKey`, `ValidLiveSourceLocator`, `LiveSource.Validate`, `ScheduleWindow.Validate`,
+  `LiveOrigin.Validate` and the `MaxLiveSourceKeyBytes`, `MaxLocatorBytes` (1024),
   `MaxLineupSources`, `MaxSlotsPerLiveSource`, `MaxScheduleWindow` (6h back plus 14d ahead) and
   `MaxOriginHeaders` bounds publish the host's limits. Every header value is secret: a `LiveOrigin`
   redacts its URL and header values under every `fmt` verb, `json.Marshal` and `slog`, and its

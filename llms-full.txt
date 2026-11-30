@@ -811,7 +811,7 @@ const (
 	// MaxLiveSourceKeyBytes caps a LiveSource.Key.
 	MaxLiveSourceKeyBytes = 128
 	// MaxLocatorBytes caps a LiveSource.Locator.
-	MaxLocatorBytes = 4096
+	MaxLocatorBytes = 1024
 	// MaxLineupSources caps the Live Sources in one lineup.
 	MaxLineupSources = 5000
 	// MaxSlotsPerLiveSource caps the Schedule Slots core keeps per Live
@@ -1330,6 +1330,14 @@ func ValidLiveSourceKey(key string) bool
 ```
 
 ValidLiveSourceKey reports whether key is a non-empty, valid UTF-8 token of at most MaxLiveSourceKeyBytes bytes with no space or non-printable rune.
+
+## func ValidLiveSourceLocator
+
+```go
+func ValidLiveSourceLocator(locator string) bool
+```
+
+ValidLiveSourceLocator reports whether locator is a usable opaque handle, matching core: non-empty, at most MaxLocatorBytes of printable UTF-8 with no spaces, and not an origin URL. A value containing "://" or "@" is refused so an origin address or credential never reaches core storage.
 
 ## func ValidParseHintSource
 
@@ -2515,9 +2523,11 @@ type LiveSource struct {
 	// by the host through its own egress limits. Empty means none.
 	ArtworkRef string
 	// Locator is the provider's opaque handle for the feed, passed back to
-	// Resolve at tune time, at most MaxLocatorBytes long. It must not be an origin URL or carry a
-	// credential: core stores it, so anything secret stays in the plugin's
-	// secure store and is added only by Resolve.
+	// Resolve at tune time. It must be non-empty printable UTF-8 of at most
+	// MaxLocatorBytes with no spaces, and must not be an origin URL or carry a
+	// credential: a value containing "://" or "@" is refused. Core stores it,
+	// so anything secret stays in the plugin's secure store and is added only
+	// by Resolve.
 	Locator string
 	// MaxTunes is the number of viewers the origin allows at once across
 	// the Library; 0 means no limit. Core refuses a tune over the limit
@@ -2534,7 +2544,7 @@ LiveSource is one Live Source in a lineup.
 func (s LiveSource) Validate() error
 ```
 
-Validate returns ErrInvalidLiveSource, wrapped with a reason, when Key fails ValidLiveSourceKey or Locator is longer than MaxLocatorBytes. The error names the key but never the locator.
+Validate returns ErrInvalidLiveSource, wrapped with a reason, when Key fails ValidLiveSourceKey or Locator fails ValidLiveSourceLocator, checking the key first as core does. The error names the key but never the locator.
 
 ## type LiveSourceProvider
 

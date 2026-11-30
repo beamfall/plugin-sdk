@@ -41,7 +41,7 @@ const (
 	// MaxLiveSourceKeyBytes caps a LiveSource.Key.
 	MaxLiveSourceKeyBytes = 128
 	// MaxLocatorBytes caps a LiveSource.Locator.
-	MaxLocatorBytes = 4096
+	MaxLocatorBytes = 1024
 	// MaxLineupSources caps the Live Sources in one lineup.
 	MaxLineupSources = 5000
 	// MaxSlotsPerLiveSource caps the Schedule Slots core keeps per Live
@@ -112,9 +112,11 @@ type LiveSource struct {
 	// by the host through its own egress limits. Empty means none.
 	ArtworkRef string
 	// Locator is the provider's opaque handle for the feed, passed back to
-	// Resolve at tune time, at most MaxLocatorBytes long. It must not be an origin URL or carry a
-	// credential: core stores it, so anything secret stays in the plugin's
-	// secure store and is added only by Resolve.
+	// Resolve at tune time. It must be non-empty printable UTF-8 of at most
+	// MaxLocatorBytes with no spaces, and must not be an origin URL or carry a
+	// credential: a value containing "://" or "@" is refused. Core stores it,
+	// so anything secret stays in the plugin's secure store and is added only
+	// by Resolve.
 	Locator string
 	// MaxTunes is the number of viewers the origin allows at once across
 	// the Library; 0 means no limit. Core refuses a tune over the limit
@@ -123,14 +125,14 @@ type LiveSource struct {
 }
 
 // Validate returns ErrInvalidLiveSource, wrapped with a reason, when Key fails
-// ValidLiveSourceKey or Locator is longer than MaxLocatorBytes. The error names
-// the key but never the locator.
+// ValidLiveSourceKey or Locator fails ValidLiveSourceLocator, checking the key
+// first as core does. The error names the key but never the locator.
 func (s LiveSource) Validate() error {
 	if !ValidLiveSourceKey(s.Key) {
 		return fmt.Errorf("%w: invalid key %q", ErrInvalidLiveSource, s.Key)
 	}
-	if len(s.Locator) > MaxLocatorBytes {
-		return fmt.Errorf("%w: locator over %d bytes (key %q)", ErrInvalidLiveSource, MaxLocatorBytes, s.Key)
+	if !ValidLiveSourceLocator(s.Locator) {
+		return fmt.Errorf("%w: invalid locator (key %q)", ErrInvalidLiveSource, s.Key)
 	}
 	return nil
 }
@@ -318,6 +320,25 @@ func ValidLiveSourceKey(key string) bool {
 	}
 	for _, r := range key {
 		if unicode.IsSpace(r) || !unicode.IsPrint(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidLiveSourceLocator reports whether locator is a usable opaque handle,
+// matching core: non-empty, at most MaxLocatorBytes of printable UTF-8 with no
+// spaces, and not an origin URL. A value containing "://" or "@" is refused so
+// an origin address or credential never reaches core storage.
+func ValidLiveSourceLocator(locator string) bool {
+	if locator == "" || len(locator) > MaxLocatorBytes || !utf8.ValidString(locator) {
+		return false
+	}
+	if strings.Contains(locator, "://") || strings.Contains(locator, "@") {
+		return false
+	}
+	for _, r := range locator {
+		if !unicode.IsPrint(r) || unicode.IsSpace(r) {
 			return false
 		}
 	}
