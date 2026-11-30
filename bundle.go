@@ -35,7 +35,12 @@ const FeatureAudioStation = "audio-station"
 // ADR-0237) over Libraries bound to the declaring plugin.
 const FeatureParty = "party"
 
-var featureEligibilityCapabilities = []string{FeatureAudioStation, FeatureParty}
+// FeatureLiveSource is the Bundle.FeatureEligibility capability that declares
+// the plugin supplies a LiveSourceProvider for its Libraries, so core keeps a
+// lineup and schedule for them and plays their Live Sources (ADR-0244).
+const FeatureLiveSource = "live-source"
+
+var featureEligibilityCapabilities = []string{FeatureAudioStation, FeatureParty, FeatureLiveSource}
 
 // FeatureEligibilityCapabilities returns the closed vocabulary for
 // Bundle.FeatureEligibility.

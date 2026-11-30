@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+The next release is a minor, v0.5.0, for the live source seam below. `Version` stays at the 0.4.7
+compatibility identity.
+
+- CORE-3771 adds the live source seam (ADR-0244). A plugin that lists the new `live-source`
+  capability (`FeatureLiveSource`) in `FeatureEligibility` supplies a `LiveSourceProvider`, a
+  compiled hook whose `Lineup` returns `LiveSource` values (key, display number, title, artwork
+  address, opaque locator, concurrent-tune limit), whose `Schedule` returns `ScheduleSlot` values
+  for a `ScheduleWindow`, and whose `Resolve` turns a locator into a `LiveOrigin` (http or https URL
+  plus an optional auth header) at tune time. `ValidLiveSourceKey`, `ScheduleWindow.Validate`,
+  `LiveOrigin.Validate` and the `MaxLiveSourceKeyBytes`, `MaxLineupSources`,
+  `MaxSlotsPerLiveSource` and `MaxScheduleWindow` bounds publish the host's limits. A `LiveOrigin`
+  redacts its URL and auth value when formatted, and its validation errors never contain them.
+  Additive; a bundle that lists `live-source` needs a core on this release, and older cores reject
+  the unknown capability.
 - CORE-2965 adds `ScraperSpec.DocumentMap`: an `rss` scraper names the item elements that link a
   `chapters` document or a `transcript`, and may route the transcript's plain text into a declared
   text MediaField so it is searchable. Hosts fetch the documents within their own egress limits;

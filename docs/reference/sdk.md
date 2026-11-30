@@ -6,6 +6,22 @@
 
 ```go
 const (
+	// MaxLiveSourceKeyBytes caps a LiveSource.Key.
+	MaxLiveSourceKeyBytes = 128
+	// MaxLineupSources caps the Live Sources in one lineup.
+	MaxLineupSources = 5000
+	// MaxSlotsPerLiveSource caps the Schedule Slots core keeps per Live
+	// Source in one window.
+	MaxSlotsPerLiveSource = 2000
+	// MaxScheduleWindow is the longest ScheduleWindow core keeps or asks for.
+	MaxScheduleWindow = 14 * 24 * time.Hour
+)
+```
+
+Host bounds for live source data. Core refuses a whole lineup that breaks the key or size bounds, and repairs schedule data that breaks the slot bounds by dropping or clipping slots (ADR-0244 D3).
+
+```go
+const (
 	CategoryWatchState    = "watch-state"
 	CategoryRatings       = "ratings"
 	CategoryCollections   = "collections"
@@ -34,6 +50,12 @@ const FeatureAudioStation = "audio-station"
 ```
 
 FeatureAudioStation is the Bundle.FeatureEligibility capability that lets the first-party audio-station feature operate on Libraries bound to the declaring plugin.
+
+```go
+const FeatureLiveSource = "live-source"
+```
+
+FeatureLiveSource is the Bundle.FeatureEligibility capability that declares the plugin supplies a LiveSourceProvider for its Libraries, so core keeps a lineup and schedule for them and plays their Live Sources (ADR-0244).
 
 ```go
 const FeatureParty = "party"
@@ -78,6 +100,21 @@ const Version = "0.4.7"
 Version is the exact SDK semver identity embedded by a Core build.
 
 ## Variables
+
+```go
+var (
+	// ErrInvalidScheduleWindow reports a window that is empty, reversed or
+	// longer than MaxScheduleWindow.
+	ErrInvalidScheduleWindow = errors.New("sdk: invalid schedule window")
+	// ErrInvalidLiveOrigin reports a LiveOrigin that core cannot open. Errors
+	// wrapping it never contain the origin URL or the auth value.
+	ErrInvalidLiveOrigin = errors.New("sdk: invalid live origin")
+	// ErrUnknownLocator is what Resolve returns, possibly wrapped, when the
+	// locator no longer names a Live Source the provider can open. Core then
+	// refuses the tune and refreshes the lineup rather than retrying.
+	ErrUnknownLocator = errors.New("sdk: unknown live source locator")
+)
+```
 
 ```go
 var (
@@ -475,6 +512,14 @@ func ValidHintKey(key string) bool
 ```
 
 ValidHintKey reports whether key contains between 1 and 32 ASCII lowercase letters, digits, or underscores.
+
+## func ValidLiveSourceKey
+
+```go
+func ValidLiveSourceKey(key string) bool
+```
+
+ValidLiveSourceKey reports whether key is a non-empty, valid UTF-8 token of at most MaxLiveSourceKeyBytes bytes with no space or non-printable rune.
 
 ## func ValidParseHintSource
 
@@ -1587,6 +1632,105 @@ type LibraryDefaults struct {
 
 LibraryDefaults are the creation-time defaults for plugin-bound Libraries.
 
+## type LiveOrigin
+
+```go
+type LiveOrigin struct {
+	// URL is the absolute http or https address of the feed. It must not
+	// carry user information; send credentials in the auth header.
+	URL string
+	// AuthHeader is the name of an optional request header that
+	// authenticates to the origin ("Authorization"). Empty means none.
+	AuthHeader string
+	// AuthValue is the value of AuthHeader. It is set exactly when
+	// AuthHeader is.
+	AuthValue string
+}
+```
+
+LiveOrigin is what Resolve returns: the origin core opens for one tune. Both the URL and the auth value are secret. Core never stores, logs or returns them to a client, and formatting a LiveOrigin with the fmt package prints neither.
+
+### func (LiveOrigin) GoString
+
+```go
+func (o LiveOrigin) GoString() string
+```
+
+GoString redacts o for the %#v verb, as String does for %v and %s.
+
+### func (LiveOrigin) String
+
+```go
+func (o LiveOrigin) String() string
+```
+
+String redacts o so a stray log line cannot leak the origin.
+
+### func (LiveOrigin) Validate
+
+```go
+func (o LiveOrigin) Validate() error
+```
+
+Validate reports whether core can open o. The URL must be an absolute http or https URL with a host and no user information, and AuthHeader and AuthValue must be set together, with a header-name token and a value free of control characters. Errors wrap ErrInvalidLiveOrigin and never contain the URL or the auth value.
+
+## type LiveSource
+
+```go
+type LiveSource struct {
+	// Key is the provider's stable identity for the Live Source within the
+	// Library. It must stay the same across refreshes so Schedule Slots
+	// and viewer state stay attached; see ValidLiveSourceKey.
+	Key string
+	// Number is the display number shown beside the title ("7", "2.1").
+	// Core orders lineups by it naturally, so "2" < "2.1" < "10"; empty
+	// numbers sort last.
+	Number string
+	// Title is the display name of the Live Source.
+	Title string
+	// ArtworkRef is the address of the Live Source's artwork image, fetched
+	// by the host through its own egress limits. Empty means none.
+	ArtworkRef string
+	// Locator is the provider's opaque handle for the feed, passed back to
+	// Resolve at tune time. It must not be an origin URL or carry a
+	// credential: core stores it, so anything secret stays in the plugin's
+	// secure store and is added only by Resolve.
+	Locator string
+	// MaxTunes is the number of viewers the origin allows at once across
+	// the Library; 0 means no limit. Core refuses a tune over the limit
+	// with a typed refusal.
+	MaxTunes int
+}
+```
+
+LiveSource is one Live Source in a lineup.
+
+## type LiveSourceProvider
+
+```go
+type LiveSourceProvider interface {
+	// Lineup returns every Live Source the Library offers. Order does not
+	// matter: core orders the lineup by display number, then title, then
+	// key. Keys must be unique and pass ValidLiveSourceKey; core refuses
+	// the whole lineup otherwise, so an ingest never stores part of one.
+	Lineup(ctx context.Context) ([]LiveSource, error)
+	// Schedule returns the Schedule Slots that overlap window for the Live
+	// Sources in the current lineup. Core drops slots with no duration or
+	// an unknown SourceKey, clips slots to the window and lets a later start
+	// truncate an overlapping earlier slot, so one bad entry never blanks
+	// the schedule.
+	Schedule(ctx context.Context, window ScheduleWindow) ([]ScheduleSlot, error)
+	// Resolve turns a LiveSource.Locator into the origin core opens at tune
+	// time. It returns ErrUnknownLocator, possibly wrapped, for a locator
+	// it no longer recognizes. Core validates the result with
+	// LiveOrigin.Validate, opens it through its egress gate, and keeps it
+	// only for the life of the tune.
+	Resolve(ctx context.Context, locator string) (LiveOrigin, error)
+}
+```
+
+LiveSourceProvider supplies one Library's live data. Each method must honour ctx and return its cancellation error promptly. Core treats every value as untrusted and normalizes it before storing (see the host bounds above).
+
 ## type LocaleString
 
 ```go
@@ -1952,6 +2096,56 @@ type RelationSpec struct {
 ```
 
 RelationSpec is a declared relation between kinds. Cast/credit-style links are relations with attributes, never entities. ToKind names a declared kind or MediaKindName.
+
+## type ScheduleSlot
+
+```go
+type ScheduleSlot struct {
+	// SourceKey is the LiveSource.Key the slot belongs to.
+	SourceKey string
+	// Start is when the slot begins.
+	Start time.Time
+	// End is when the slot ends, exclusive. A slot whose End is not after
+	// Start is dropped.
+	End time.Time
+	// Title, Subtitle and Summary are display text.
+	Title    string
+	Subtitle string
+	Summary  string
+	// Tags are free-form plugin labels for the slot; core trims them,
+	// removes duplicates and keeps the first 16.
+	Tags []string
+	// ArtworkRef is the address of the slot's artwork image, fetched by the
+	// host through its own egress limits. Empty means none.
+	ArtworkRef string
+	// Rating is the slot's content rating. When the bundle declares a
+	// CertificationScale, use one of its values so a managed profile's
+	// ceiling applies: core then returns a slot above the ceiling withheld,
+	// with its time span but no text or artwork.
+	Rating string
+}
+```
+
+ScheduleSlot is one Schedule Slot on a Live Source: what airs on it from Start until End. Slots are schedule rows, not Media.
+
+## type ScheduleWindow
+
+```go
+type ScheduleWindow struct {
+	From time.Time
+	To   time.Time
+}
+```
+
+ScheduleWindow is the half-open span \[From, To) that core keeps Schedule Slots for and asks a provider to fill.
+
+### func (ScheduleWindow) Validate
+
+```go
+func (w ScheduleWindow) Validate() error
+```
+
+Validate returns ErrInvalidScheduleWindow unless To is after From and the window is at most MaxScheduleWindow long.
 
 ## type ScraperSpec
 
