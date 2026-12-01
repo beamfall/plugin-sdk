@@ -511,7 +511,7 @@ TransformKinds returns the fixed value-transform vocabulary: per-field post-proc
 func ValidChildKeySegment(v string) bool
 ```
 
-ValidChildKeySegment reports whether v is safe to use as a single child listing path segment. Core must also check that the key was returned by the previous level and URL-escape it before substituting it.
+ValidChildKeySegment reports whether v is safe to use as a single child listing path segment: non-empty, not "." or "..", and free of the path separators "/" and "\\" and the URL delimiters "?" and "#", whether written directly or percent-encoded (so "%2e%2e", "%5c" and "%3f" are refused as "..", "\\" and "?" are). Core must also check that the key was returned by the previous level and URL-escape it before substituting it.
 
 ## func ValidHintKey
 
