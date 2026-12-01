@@ -1189,3 +1189,56 @@ func TestValidateBundleScraperDocumentMap(t *testing.T) {
 	wantBundleError(t, rssBundle(map[string]DocumentMapping{DocumentKindChapters: {Element: "x:c", TextField: "transcript"}}), "only transcripts support")
 	wantBundleError(t, rssBundle(map[string]DocumentMapping{DocumentKindTranscript: {Element: "x:t", TextField: "missing"}}), "must name a declared text MediaField")
 }
+
+// TestValidateBundleRejectsAmbiguousDeclarations: a name or slot declared twice
+// (or a field or relation with no name) leaves the schema ambiguous, since the
+// store and EntityFieldTypes key on the bare name and the last declaration
+// silently wins. Each case used to validate.
+func TestValidateBundleRejectsAmbiguousDeclarations(t *testing.T) {
+	kind := func(mutate func(*EntityKind)) Bundle {
+		b := validBundle()
+		k := EntityKind{Name: "album", Archetype: "container"}
+		mutate(&k)
+		b.EntityKinds = []EntityKind{k}
+		return b
+	}
+	cases := map[string]Bundle{
+		"duplicate kind field": kind(func(k *EntityKind) {
+			k.Fields = []FieldSpec{{Name: "label", Type: "text"}, {Name: "label", Type: "number"}}
+		}),
+		"blank kind field name": kind(func(k *EntityKind) {
+			k.Fields = []FieldSpec{{Name: " ", Type: "text"}}
+		}),
+		"duplicate relation": kind(func(k *EntityKind) {
+			k.Relations = []RelationSpec{{Name: "by", ToKind: MediaKindName}, {Name: "by", ToKind: MediaKindName, Attributes: []string{"role"}}}
+		}),
+		"blank relation name": kind(func(k *EntityKind) {
+			k.Relations = []RelationSpec{{Name: "", ToKind: MediaKindName}}
+		}),
+		"duplicate kind artwork slot": kind(func(k *EntityKind) {
+			k.ArtworkSlots = []string{"poster", "poster"}
+		}),
+		"duplicate action input field": func() Bundle {
+			b := validBundle()
+			field := ConfigFieldSpec{Name: "url", Type: "text", Label: L("URL")}
+			b.Actions = []ActionSpec{{ID: "sync", Label: L("Sync"), InputFields: []ConfigFieldSpec{field, field}}}
+			return b
+		}(),
+	}
+	for name, bundle := range cases {
+		t.Run(name, func(t *testing.T) {
+			if err := ValidateBundle(bundle); err == nil {
+				t.Fatal("ValidateBundle accepted an ambiguous declaration")
+			}
+		})
+	}
+	// The same declarations without the repeats stay valid.
+	ok := kind(func(k *EntityKind) {
+		k.Fields = []FieldSpec{{Name: "label", Type: "text"}, {Name: "year", Type: "number"}}
+		k.Relations = []RelationSpec{{Name: "by", ToKind: MediaKindName}, {Name: "on", ToKind: MediaKindName}}
+		k.ArtworkSlots = []string{"poster", "backdrop"}
+	})
+	if err := ValidateBundle(ok); err != nil {
+		t.Fatalf("distinct declarations refused: %v", err)
+	}
+}

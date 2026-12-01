@@ -229,10 +229,15 @@ func ValidateBundle(bundle Bundle) error {
 				return fmt.Errorf("plugin %s: action %q permission %q is not in {%s}", bundle.ID, action.ID, permission, strings.Join(PermissionKinds(), ", "))
 			}
 		}
+		inputFields := map[string]bool{}
 		for _, field := range action.InputFields {
 			if err := validateConfigField(bundle.ID, "action "+action.ID+" input field", field); err != nil {
 				return err
 			}
+			if inputFields[field.Name] {
+				return fmt.Errorf("plugin %s: action %q declares duplicate input field %q", bundle.ID, action.ID, field.Name)
+			}
+			inputFields[field.Name] = true
 		}
 		if err := validateLocaleString(action.Confirmation); err != nil {
 			return fmt.Errorf("plugin %s: action %q confirmation: %w", bundle.ID, action.ID, err)
@@ -262,7 +267,15 @@ func ValidateBundle(bundle Bundle) error {
 		}
 		kindArchetypes[kind.Name] = kind.Archetype
 		containerKinds[kind.Name] = kind.Archetype == "container"
+		kindFieldNames := map[string]bool{}
 		for _, field := range kind.Fields {
+			if strings.TrimSpace(field.Name) == "" {
+				return fmt.Errorf("plugin %s: kind %q declares a field with a blank name", bundle.ID, kind.Name)
+			}
+			if kindFieldNames[field.Name] {
+				return fmt.Errorf("plugin %s: kind %q declares duplicate field %q", bundle.ID, kind.Name, field.Name)
+			}
+			kindFieldNames[field.Name] = true
 			if !slices.Contains(FieldTypes(), field.Type) {
 				return fmt.Errorf("plugin %s: kind %q field %q uses unknown type %q", bundle.ID, kind.Name, field.Name, field.Type)
 			}
@@ -276,10 +289,15 @@ func ValidateBundle(bundle Bundle) error {
 				return fmt.Errorf("plugin %s: kind %q field %q is searchable but type %q, only text fields can be searchable", bundle.ID, kind.Name, field.Name, field.Type)
 			}
 		}
+		kindSlots := map[string]bool{}
 		for _, slot := range kind.ArtworkSlots {
 			if !slices.Contains(ArtworkSlots(), slot) {
 				return fmt.Errorf("plugin %s: kind %q uses unknown artwork slot %q", bundle.ID, kind.Name, slot)
 			}
+			if kindSlots[slot] {
+				return fmt.Errorf("plugin %s: kind %q declares duplicate artwork slot %q", bundle.ID, kind.Name, slot)
+			}
+			kindSlots[slot] = true
 		}
 		flagFields := map[string]bool{}
 		numberFields := map[string]bool{}
@@ -346,7 +364,15 @@ func ValidateBundle(bundle Bundle) error {
 		}
 	}
 	for _, kind := range bundle.EntityKinds {
+		relationNames := map[string]bool{}
 		for _, relation := range kind.Relations {
+			if strings.TrimSpace(relation.Name) == "" {
+				return fmt.Errorf("plugin %s: kind %q declares a relation with a blank name", bundle.ID, kind.Name)
+			}
+			if relationNames[relation.Name] {
+				return fmt.Errorf("plugin %s: kind %q declares duplicate relation %q", bundle.ID, kind.Name, relation.Name)
+			}
+			relationNames[relation.Name] = true
 			if relation.Cardinality != "" && !slices.Contains(RelationCardinalities(), relation.Cardinality) {
 				return fmt.Errorf("plugin %s: kind %q relation %q uses unknown cardinality %q", bundle.ID, kind.Name, relation.Name, relation.Cardinality)
 			}
