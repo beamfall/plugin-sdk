@@ -2,10 +2,10 @@
 
 ### Requirement: Bundles may declare named multi-field Media sorts
 
-A bundle SHALL be able to declare `MediaSorts`, each a `MediaSortSpec` with a lowercase slug
-`Name` unique within the bundle, a `Label` locale map carrying an `en` entry, and 1 to
-`MaxMediaSortFields` distinct `Fields`, each naming a declared Media field that is Sortable and of
-type text. `ValidateBundle` SHALL reject any other shape.
+A bundle SHALL be able to declare `MediaSorts`, each a `MediaSortSpec` with a lowercase slug `Name`
+unique among the bundle's media sorts and Media fields, a `Label` locale map carrying an `en` entry,
+and 1 to `MaxMediaSortFields` distinct `Fields`, each naming a declared Media field that is Sortable
+and of type text. `ValidateBundle` SHALL reject any other shape.
 
 #### Scenario: Disc order is accepted
 
@@ -20,6 +20,6 @@ type text. `ValidateBundle` SHALL reject any other shape.
 
 #### Scenario: Malformed sort declarations are rejected
 
-- **WHEN** a media sort has a non-slug or duplicate name, no label, no fields, more than
-  `MaxMediaSortFields` fields, or a field listed twice
+- **WHEN** a media sort has a non-slug or duplicate name, a name equal to a Media field's, no label,
+  no fields, more than `MaxMediaSortFields` fields, or a field listed twice
 - **THEN** bundle validation rejects the bundle

@@ -1320,10 +1320,10 @@ func validatePartyTerms(terms *PartyTerms, partyEligible bool) error {
 	return nil
 }
 
-// validateMediaSorts checks each named Media sort: a unique slug name, an
-// English label, and 1 to MaxMediaSortFields distinct keys, each a declared
-// Sortable text MediaField. It runs after the MediaFields checks, so field
-// names are already unique.
+// validateMediaSorts checks each named Media sort: a unique slug name that
+// names no Media field, an English label, and 1 to MaxMediaSortFields
+// distinct keys, each a declared Sortable text MediaField. It runs after the
+// MediaFields checks, so field names are already unique.
 func validateMediaSorts(bundle Bundle) error {
 	sortable := map[string]bool{}
 	for _, field := range bundle.MediaFields {
@@ -1336,6 +1336,10 @@ func validateMediaSorts(bundle Bundle) error {
 		}
 		if names[mediaSort.Name] {
 			return fmt.Errorf("plugin %s: duplicate media sort %q", bundle.ID, mediaSort.Name)
+		}
+		// Hosts name a field and a media sort in one namespace ("field:<name>").
+		if _, isField := sortable[mediaSort.Name]; isField {
+			return fmt.Errorf("plugin %s: media sort %q shares its name with a media field", bundle.ID, mediaSort.Name)
 		}
 		names[mediaSort.Name] = true
 		if len(mediaSort.Label) == 0 {

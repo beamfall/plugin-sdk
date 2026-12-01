@@ -14,7 +14,9 @@ to declare that order.
 
 - `Bundle.MediaSorts []MediaSortSpec`: a plugin-named order with a slug `Name`, a `Label` and 1 to
   `MaxMediaSortFields` (4) declared Sortable text `MediaFields` in key order.
-- Validation is fail-closed: a bad or duplicate name, a missing or non-English-anchored label, an
+- A sort name may not equal a Media field name: hosts address both in one namespace (core's
+  `field:<name>` sort argument), so no client or wire change is needed to request one.
+- Validation is fail-closed: a bad or duplicate name, a name shared with a Media field, a missing or non-English-anchored label, an
   empty or oversized key list, a repeated key, or a key that is not a declared Sortable text Media
   field rejects the bundle.
 - Host semantics are documented on the type: each key in turn, ignoring case, then title; a blank

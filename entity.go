@@ -284,7 +284,8 @@ const MaxMediaSortFields = 4
 // one, before the next key decides.
 type MediaSortSpec struct {
 	// Name is the identifier a host sort request names — a lowercase slug,
-	// never localized.
+	// never localized, unique among the bundle's MediaSorts and MediaFields
+	// (a host sort names either in one namespace).
 	Name string
 	// Label is the display label clients render for the sort (a locale map
 	// with an "en" entry).

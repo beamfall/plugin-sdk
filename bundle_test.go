@@ -868,6 +868,7 @@ func TestValidateBundleMediaSorts(t *testing.T) {
 	cases := map[string]func(*Bundle){
 		"bad name":      func(b *Bundle) { b.MediaSorts[0].Name = "Disc Order" },
 		"duplicate":     func(b *Bundle) { b.MediaSorts = append(b.MediaSorts, b.MediaSorts[0]) },
+		"field name":    func(b *Bundle) { b.MediaSorts[0].Name = "track" },
 		"no label":      func(b *Bundle) { b.MediaSorts[0].Label = nil },
 		"no english":    func(b *Bundle) { b.MediaSorts[0].Label = LocaleString{"fr": "Ordre"} },
 		"no fields":     func(b *Bundle) { b.MediaSorts[0].Fields = nil },
