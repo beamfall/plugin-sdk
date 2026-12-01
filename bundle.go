@@ -111,6 +111,10 @@ type Bundle struct {
 	// a plugin that subdivides its Media declares a text field named
 	// "class" whose values key MediaClassLabels.
 	MediaFields []FieldSpec
+	// MediaSorts declares plugin-named multi-field orders over MediaFields
+	// that clients may offer beside the built-in sorts (see MediaSortSpec).
+	// Hosts that predate it ignore the list.
+	MediaSorts []MediaSortSpec
 	// LockableMediaFields declares which Media fields accept a per-field user
 	// lock ("user edits outrank all sources"). Each entry is a
 	// FieldMap-shaped key — a BuiltinMediaFields name ("summary", "year") or a

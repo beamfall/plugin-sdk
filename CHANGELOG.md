@@ -2,9 +2,14 @@
 
 ## Unreleased
 
-The next release is a minor, v0.5.0, for the live source seam below. `Version` stays at the 0.4.7
-compatibility identity.
+The next release is a minor, v0.6.0, for the named Media sort below; v0.5.0 shipped the live source
+seam. `Version` stays at the 0.4.7 compatibility identity.
 
+- CORE-3812 adds `Bundle.MediaSorts`: a plugin names a multi-field order over its own Media fields
+  (`MediaSortSpec`: a slug `Name`, an English-anchored `Label`, and 1 to `MaxMediaSortFields` (4)
+  distinct declared Sortable text `MediaFields` in key order), so karaoke can declare "Disc order"
+  as label, disc, then track. Hosts sort by each field in turn, ignoring case, then by title, with a
+  blank value trailing its key. Additive; hosts that predate it ignore the list.
 - CORE-3771 adds the live source seam (ADR-0244). A plugin that lists the new `live-source`
   capability (`FeatureLiveSource`) in `FeatureEligibility` supplies a `LiveSourceProvider`, a
   compiled hook whose `Lineup` returns `LiveSource` values (key, display number, title, artwork

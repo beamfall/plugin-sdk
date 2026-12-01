@@ -274,6 +274,26 @@ type FieldSpec struct {
 	Sensitive bool
 }
 
+// MaxMediaSortFields bounds the keys one MediaSortSpec may list.
+const MaxMediaSortFields = 4
+
+// MediaSortSpec is a plugin-named order over its own Media fields (Bundle.
+// MediaSorts): karaoke's "Disc order" sorts by label, then disc, then track.
+// Hosts order a Library browse by each field in turn, ignoring case, then by
+// title; an item without a value for a key sorts after the items that have
+// one, before the next key decides.
+type MediaSortSpec struct {
+	// Name is the identifier a host sort request names — a lowercase slug,
+	// never localized.
+	Name string
+	// Label is the display label clients render for the sort (a locale map
+	// with an "en" entry).
+	Label LocaleString
+	// Fields lists 1 to MaxMediaSortFields declared Sortable text
+	// MediaFields by Name, in key order, each at most once.
+	Fields []string
+}
+
 // MediaKindName is the reserved relation target naming the wire entity
 // itself: relations run between Entities and Media.
 const MediaKindName = "media"
