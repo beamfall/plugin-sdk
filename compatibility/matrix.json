@@ -52,8 +52,8 @@
   {
     "consumerID": "livetv",
     "consumerVersion": "0.0.1",
-    "consumerRevision": "c1849e1ab48a1298461a0424feb1b25b39dd819e",
-    "consumerDigest": "sha256:f720c171c1b5fe7d1e0cd46f111580ee6e721d914188fd69912f112d6bd50728",
+    "consumerRevision": "982eb1b33dc9e3978112768dbd8a67f4d38560e8",
+    "consumerDigest": "sha256:469f3681ac465db74f5561798d647dfeadc30a82bf78f8232c128241ebb05567",
     "sdkVersion": "0.4.7",
     "sdkFloor": "0.4.7",
     "sdkCeiling": "0.4.7",
