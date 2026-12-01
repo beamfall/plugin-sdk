@@ -143,6 +143,11 @@ if [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
 fi
 
 if [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
+  echo "== sdk.Version consumer listing =="
+  script/sdk-version-consumers_test.sh
+fi
+
+if [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
   echo "== generated docs drift =="
   script/gen-docs_test.sh
 fi

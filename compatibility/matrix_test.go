@@ -7,13 +7,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
 	sdk "github.com/beamfall/plugin-sdk"
 )
 
-const wantSDKVersion = "0.4.7"
+// historicalAdultFloor is the SDK release the adult plugin's recorded artifact
+// floors on and was proven against.
+const historicalAdultFloor = "0.4.7"
 
 func matrixBundle(entry Entry) sdk.Bundle {
 	return sdk.Bundle{
@@ -31,19 +34,16 @@ func matrixBundle(entry Entry) sdk.Bundle {
 func TestCanonicalMatrixIsExactAndCurrent(t *testing.T) {
 	wantIDs := []sdk.ID{"adult", "audiobook", "familyarchive", "filmtv", "karaoke", "livetv", "music", "photos", "podcasts", "requests"}
 	got := Entries()
-	if len(got) != len(wantIDs) {
-		t.Fatalf("matrix entries = %d, want %d", len(got), len(wantIDs))
+	if err := validateMatrix(got, sdk.Version); err != nil {
+		t.Fatalf("matrix invariants: %v", err)
 	}
 	seen := map[sdk.ID]bool{}
 	revisionPattern := regexp.MustCompile(`^[0-9a-f]{40}$`)
 	digestPattern := regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	var adult sdk.Bundle
 	for _, entry := range got {
-		if entry.SDKVersion != wantSDKVersion {
-			t.Errorf("%s matrix SDK = %s, want consumer-pinned %s", entry.ConsumerID, entry.SDKVersion, wantSDKVersion)
-		}
-		if seen[entry.ConsumerID] {
-			t.Errorf("duplicate matrix consumer %s", entry.ConsumerID)
+		if !slices.Contains(wantIDs, entry.ConsumerID) {
+			t.Errorf("matrix consumer %s is not canonical", entry.ConsumerID)
 		}
 		if !revisionPattern.MatchString(entry.ConsumerRevision) {
 			t.Errorf("%s consumer revision = %q, want full Git commit", entry.ConsumerID, entry.ConsumerRevision)
@@ -58,18 +58,20 @@ func TestCanonicalMatrixIsExactAndCurrent(t *testing.T) {
 		if !sdk.CompatibleWithSDK(matrixBundle(entry), entry.SDKFloor) {
 			t.Errorf("%s matrix floor %s is not admissible by its declared range", entry.ConsumerID, entry.SDKFloor)
 		}
-		if err := Verify(matrixBundle(entry), entry.SDKVersion); err != nil {
-			t.Errorf("%s matrix verification: %v", entry.ConsumerID, err)
+		for _, version := range entry.ProvenSDKVersions() {
+			if err := Verify(matrixBundle(entry), version); err != nil {
+				t.Errorf("%s matrix verification on SDK %s: %v", entry.ConsumerID, version, err)
+			}
 		}
 		if entry.ConsumerID == "adult" {
 			adult = matrixBundle(entry)
 		}
 	}
-	if adult.ID != "adult" || adult.SDKFloor != "0.4.7" {
+	if adult.ID != "adult" || adult.SDKFloor != historicalAdultFloor {
 		t.Errorf("adult matrix identity/floor = %s/%s, want adult/0.4.7", adult.ID, adult.SDKFloor)
 	}
-	if err := Verify(adult, wantSDKVersion); err != nil {
-		t.Errorf("adult historical floor %s does not verify against recorded SDK %s: %v", adult.SDKFloor, wantSDKVersion, err)
+	if err := Verify(adult, historicalAdultFloor); err != nil {
+		t.Errorf("adult historical floor %s does not verify against recorded SDK %s: %v", adult.SDKFloor, historicalAdultFloor, err)
 	}
 	for _, id := range wantIDs {
 		if !seen[id] {
@@ -161,11 +163,11 @@ func TestVerifyRejectsUnprovedCompatibility(t *testing.T) {
 	}{
 		{"unregistered consumer", func(bundle *sdk.Bundle) string {
 			bundle.ID = "unknown"
-			return wantSDKVersion
+			return base.SDKFloor
 		}, "no producer compatibility evidence"},
 		{"unregistered consumer version", func(bundle *sdk.Bundle) string {
 			bundle.Version = "0.1.1"
-			return wantSDKVersion
+			return base.SDKFloor
 		}, "no producer compatibility evidence"},
 		{"unregistered SDK version", func(_ *sdk.Bundle) string {
 			return "0.1.5"
@@ -176,8 +178,8 @@ func TestVerifyRejectsUnprovedCompatibility(t *testing.T) {
 		}, "does not support"},
 		{"unproved range", func(bundle *sdk.Bundle) string {
 			bundle.SDKFloor = "0.1.9"
-			return wantSDKVersion
-		}, "lacks exact producer evidence"},
+			return base.SDKFloor
+		}, "exceeds producer evidence range"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
