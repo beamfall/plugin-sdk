@@ -161,16 +161,21 @@ type ScraperSpec struct {
 	// ("/tv/{id}/season/{sequence}/episode/{index}"). ItemFieldMap and
 	// ItemArtworkMap map that document, and their values override the
 	// FieldMap/ArtworkMap values for the same field or slot; Transforms apply
-	// by field name as usual. A template naming {sequence} or {index} the host
-	// does not know skips the item fetch, and a failed item fetch leaves the
-	// main mapping unchanged. http-json only; requires LookupTemplate and must
-	// contain {id}.
+	// by field name as usual. With two or more Children levels the template
+	// may also name {parent}: the Key of the row that opened the last level's
+	// listing, which the host keeps with the operator's manual ordinal when
+	// a last-level row is applied ("/release/{parent}" fetches the release a
+	// track was picked from). A template naming {sequence}, {index} or
+	// {parent} the host does not know skips the item fetch, and a failed item
+	// fetch leaves the main mapping unchanged. http-json only; requires
+	// LookupTemplate and must contain {id}.
 	ItemLookupTemplate string
 	// ItemFieldMap maps core field names to ItemLookupTemplate document paths
 	// (FieldMap's addressing and vocabulary). Requires ItemLookupTemplate.
 	ItemFieldMap map[string]string
 	// ItemArtworkMap maps artwork slots to ItemLookupTemplate document paths
-	// (ArtworkMap's addressing and vocabulary). Requires ItemLookupTemplate.
+	// (ArtworkMap's addressing and vocabulary, {parent} included). Requires
+	// ItemLookupTemplate.
 	ItemArtworkMap map[string]string
 	// LookupByIDTemplate optionally resolves a ParsedMedia.ProviderIDs hint
 	// without a search round-trip: provider key (ProviderIDVocabulary) →
@@ -258,7 +263,10 @@ type ScraperSpec struct {
 	FieldMap map[string]string
 	// ArtworkMap maps artwork slots to response paths carrying image URLs.
 	// Like FieldMap, it serves search candidates only when no
-	// SearchArtworkMap is declared.
+	// SearchArtworkMap is declared. With two or more Children levels a path
+	// may name {parent} (see ItemLookupTemplate), usually inside a predicate
+	// (releases[id={parent}].id); an alternative naming a {parent} the host
+	// does not know, or one that is not a plain path value, is skipped.
 	ArtworkMap map[string]string
 	// CandidateArtworkSlots declares which of this scraper's mapped artwork
 	// slots retain every scraped candidate rather than only the applied
@@ -382,17 +390,32 @@ type ChildListing struct {
 	// cannot use those placeholders.
 	ListTemplate string
 	// ItemsPath identifies the response array in the CandidatesPath dialect,
-	// including "$" for a bare array and terminal filter-all predicates.
+	// including "$" for a bare array and terminal filter-all predicates. One
+	// "[*]" marker may flatten nested arrays: "media[*].tracks" lists the
+	// tracks array of every element of media, in document order, so one level
+	// can list every track of a multi-disc release. The path before the
+	// marker must name an array without list syntax; the path after it is
+	// relative to each of that array's elements (GroupSequence's group).
 	ItemsPath string
-	// Key is the row-relative path to the value substituted as {parent}.
+	// Key is the row-relative path to the value substituted as {parent}: in
+	// the next level's ListTemplate, and, once an operator applies a row of
+	// the last level, as the key of the row that opened it (see
+	// ScraperSpec.ItemLookupTemplate).
 	Key string
 	// Label is the row-relative path to the display label.
 	Label string
 	// Sequence is the optional row-relative path to an ordinal sequence.
 	Sequence string `json:",omitempty"`
+	// GroupSequence is the optional path, relative to the group element an
+	// ItemsPath "[*]" marker flattens, to the ordinal sequence of every row
+	// in that group: "position" gives each track its disc number when
+	// ItemsPath is "media[*].tracks". It requires a "[*]" ItemsPath and
+	// excludes Sequence. Hosts that predate it ignore the field.
+	GroupSequence string `json:",omitempty"`
 	// Index is the optional row-relative path to an ordinal index.
 	Index string `json:",omitempty"`
-	// Year is an optional row-relative path to a year or date.
+	// Year is an optional row-relative path to a year or date: a bare year,
+	// a partial "YYYY-MM" date, a "YYYY-MM-DD" date or an RFC 3339 time.
 	Year string `json:",omitempty"`
 	// Artwork is an optional row-relative path to an artwork path or URL,
 	// resolved with the scraper's ArtworkBaseURL.
@@ -463,8 +486,9 @@ type EntityMap struct {
 	// yields one Entity, an array yields one per element. Unresolved paths
 	// are omitted, never errors — same posture as FieldMap. It may name the
 	// {sequence} and {index} placeholders (inside a predicate,
-	// seasons[season_number={sequence}]); a map whose Path names a value the
-	// host does not know is skipped. Required unless Container is set, where
+	// seasons[season_number={sequence}]), and {parent} when the scraper
+	// declares two or more Children levels (see ScraperSpec.ItemLookupTemplate);
+	// a map whose Path names a value the host does not know is skipped. Required unless Container is set, where
 	// empty means the document root.
 	Path string
 	// NamePath resolves an Entity's name within one element when Path
@@ -534,7 +558,9 @@ type EntityMap struct {
 	// LookupTemplate optionally fetches a referenced JSON document per EntityMap
 	// element before resolving NamePath/ArtworkPath/FieldMap/ParentNamePath,
 	// up to MaxLookups. LookupIDPath resolves the per-element ID fed into {id};
-	// {sequence} and {index} substitute as in the scraper's LookupTemplate.
+	// {sequence} and {index} substitute as in the scraper's LookupTemplate,
+	// and {parent} as in its ItemLookupTemplate; a map whose LookupTemplate
+	// names a {parent} the host does not know is skipped.
 	// Empty keeps the legacy element-local behavior.
 	LookupTemplate string
 	LookupIDPath   string

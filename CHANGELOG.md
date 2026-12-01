@@ -19,6 +19,10 @@ compatibility identity.
   validation errors never contain them.
   Additive; a bundle that lists `live-source` needs a core on this release, and older cores reject
   the unknown capability.
+- CORE-3814 extends child listings for nested music releases: `ItemsPath` may flatten one
+  `[*]` group (`media[*].tracks`) with `GroupSequence` reading each group's ordinal sequence, and
+  `ItemLookupTemplate`, artwork maps and entity maps may name `{parent}`, the picked row's parent
+  key, on scrapers with two or more levels. `Year` accepts "YYYY-MM". Additive.
 - CORE-2965 adds `ScraperSpec.DocumentMap`: an `rss` scraper names the item elements that link a
   `chapters` document or a `transcript`, and may route the transcript's plain text into a declared
   text MediaField so it is searchable. Hosts fetch the documents within their own egress limits;

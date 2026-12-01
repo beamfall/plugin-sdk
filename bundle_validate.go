@@ -1530,7 +1530,8 @@ func validateChildListing(child ChildListing, levels map[string]bool) error {
 	case child.MaxItems < 0 || child.MaxItems > 500:
 		return errors.New("listing MaxItems must be between 0 and 500")
 	}
-	if err := validateJSONPath("ItemsPath", child.ItemsPath); err != nil {
+	grouped, err := validateChildItemsPath(child)
+	if err != nil {
 		return err
 	}
 	for _, field := range []struct {
@@ -1540,6 +1541,7 @@ func validateChildListing(child ChildListing, levels map[string]bool) error {
 		{"Key", child.Key, false},
 		{"Label", child.Label, false},
 		{"Sequence", child.Sequence, true},
+		{"GroupSequence", child.GroupSequence, true},
 		{"Index", child.Index, true},
 		{"Year", child.Year, true},
 		{"Artwork", child.Artwork, true},
@@ -1554,7 +1556,42 @@ func validateChildListing(child ChildListing, levels map[string]bool) error {
 			return err
 		}
 	}
+	switch {
+	case child.GroupSequence != "" && !grouped:
+		return errors.New(`GroupSequence requires an ItemsPath with a "[*]" marker`)
+	case child.GroupSequence != "" && child.Sequence != "":
+		return errors.New("GroupSequence and Sequence are mutually exclusive")
+	}
 	return nil
+}
+
+// childItemsGroupMarker flattens the arrays of every group element in a
+// ChildListing.ItemsPath.
+const childItemsGroupMarker = "[*]."
+
+// validateChildItemsPath checks ItemsPath and reports whether it flattens
+// nested arrays: at most one "[*]." marker, a plain group path before it and
+// an ItemsPath-dialect path relative to each group element after it.
+func validateChildItemsPath(child ChildListing) (bool, error) {
+	group, items, grouped := strings.Cut(child.ItemsPath, childItemsGroupMarker)
+	if !grouped {
+		if strings.Contains(child.ItemsPath, "[*]") {
+			return false, fmt.Errorf(`ItemsPath %q must continue a "[*]" marker with a path`, child.ItemsPath)
+		}
+		return false, validateJSONPath("ItemsPath", child.ItemsPath)
+	}
+	if strings.Contains(items, "[*]") {
+		return false, fmt.Errorf(`ItemsPath %q may hold only one "[*]" marker`, child.ItemsPath)
+	}
+	if strings.TrimSpace(group) != "$" {
+		if err := validateNonListPath("ItemsPath group", group); err != nil {
+			return false, err
+		}
+	}
+	if err := validateJSONPath("ItemsPath group", group); err != nil {
+		return false, err
+	}
+	return true, validateJSONPath("ItemsPath", items)
 }
 
 func validateScraperResponsePaths(scraper ScraperSpec) error {
@@ -1693,6 +1730,9 @@ func validateScraperTemplatePlaceholders(pluginID ID, scraper ScraperSpec, confi
 		templates = append(templates, scraperTemplate{
 			name: fmt.Sprintf("child level %d list", i+1), value: child.ListTemplate, childLevel: i + 1,
 		})
+	}
+	if err := validateParentPlaceholders(scraper); err != nil {
+		return fmt.Errorf("plugin %s: scraper %q %w", pluginID, scraper.ID, err)
 	}
 	searchHints := map[string]bool{}
 	for _, template := range templates {
@@ -2249,6 +2289,42 @@ func validateContainerMapExtras(bundle Bundle, scraper ScraperSpec, entityMap En
 		}) {
 			return fmt.Errorf("container entity map for kind %q relation %q names %q, which an entity map of a kind other than %q also declares", entityMap.Kind, name, sibling, toKind)
 		}
+	}
+	return nil
+}
+
+// parentPlaceholder carries the picked parent row key of a two-level
+// ChildListing into the item lookup and the maps applied to its document.
+const parentPlaceholder = "{parent}"
+
+// validateParentPlaceholders allows {parent} only where a picked last-level
+// row supplies it: ItemLookupTemplate, ArtworkMap, ItemArtworkMap and
+// EntityMaps of a scraper with two or more Children levels.
+func validateParentPlaceholders(scraper ScraperSpec) error {
+	for name, template := range map[string]string{"LookupTemplate": scraper.LookupTemplate, "SearchTemplate": scraper.SearchTemplate} {
+		if strings.Contains(template, parentPlaceholder) {
+			return fmt.Errorf("%s may not use {parent}", name)
+		}
+	}
+	for provider, template := range scraper.LookupByIDTemplate {
+		if strings.Contains(template, parentPlaceholder) {
+			return fmt.Errorf("LookupByIDTemplate[%q] may not use {parent}", provider)
+		}
+	}
+	if len(scraper.Children) >= 2 {
+		return nil
+	}
+	uses := strings.Contains(scraper.ItemLookupTemplate, parentPlaceholder)
+	for _, artworkMap := range []map[string]string{scraper.ArtworkMap, scraper.ItemArtworkMap} {
+		for _, path := range artworkMap {
+			uses = uses || strings.Contains(path, parentPlaceholder)
+		}
+	}
+	for _, entityMap := range scraper.EntityMaps {
+		uses = uses || strings.Contains(entityMap.Path, parentPlaceholder) || strings.Contains(entityMap.LookupTemplate, parentPlaceholder)
+	}
+	if uses {
+		return errors.New("uses {parent}, which requires two or more Children levels")
 	}
 	return nil
 }
