@@ -339,6 +339,14 @@ func TestAdmitRejectsIncompleteOrInconsistentLegalMetadata(t *testing.T) {
 		"no evaluation time":            func(e *sdktest.LegalEvidence) { e.At = time.Time{} },
 		"artifact bytes differ":         func(e *sdktest.LegalEvidence) { e.Bytes.Artifact = []byte("other") },
 		"notice bytes missing":          func(e *sdktest.LegalEvidence) { e.Bytes.Notices = nil },
+		"source bytes differ":           func(e *sdktest.LegalEvidence) { e.Bytes.Source = []byte("other") },
+		"provenance bytes differ":       func(e *sdktest.LegalEvidence) { e.Bytes.Provenance = []byte("other") },
+		"notice bytes differ":           func(e *sdktest.LegalEvidence) { e.Bytes.Notices = map[string][]byte{"LICENSE": []byte("other")} },
+		"unlisted notice file":          func(e *sdktest.LegalEvidence) { e.Bytes.Notices["NOTICE"] = []byte("extra") },
+		"attestation past max age":      func(e *sdktest.LegalEvidence) { e.At = e.At.AddDate(2, 0, 0) },
+		"malformed attestation signature": func(e *sdktest.LegalEvidence) {
+			e.Entry.Legal.RightsAttestation.Signature = e.Entry.Legal.RightsAttestation.Signature[1:]
+		},
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {
