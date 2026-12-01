@@ -119,3 +119,53 @@ func TestCompatibleWithSDKSemverPrecedence(t *testing.T) {
 		})
 	}
 }
+
+// TestCompareSemverBeyondIntRange: version components and numeric pre-release
+// fields are compared as exact decimal numbers. strconv.Atoi clamps an
+// out-of-range value to the maximum int, so two distinct huge numbers used to
+// compare equal, and a signed "-1" pre-release field (alphanumeric under
+// SemVer §9, because it holds a hyphen) was read as the number -1.
+func TestCompareSemverBeyondIntRange(t *testing.T) {
+	cases := []struct {
+		name string
+		a, b string
+		want int
+	}{
+		{"huge majors differ", "99999999999999999998.0.0", "99999999999999999999.0.0", -1},
+		{"huge minors differ", "1.99999999999999999998.0", "1.99999999999999999999.0", -1},
+		{"huge patches differ", "1.0.99999999999999999998", "1.0.99999999999999999999", -1},
+		{"huge major outranks a small one", "99999999999999999999.0.0", "9.0.0", 1},
+		{"huge numeric pre-release fields differ", "1.0.0-20260101123456789012", "1.0.0-20260101123456789013", -1},
+		{"leading zeros do not change a component", "01.002.0003", "1.2.3", 0},
+		{"signed field is alphanumeric, above any numeric field", "1.0.0-rc.9223372036854775807", "1.0.0-rc.-1", -1},
+		{"signed fields compare in ASCII order", "1.0.0-rc.-1", "1.0.0-rc.-2", -1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := semverSign(compareSemver(tc.a, tc.b)); got != tc.want {
+				t.Errorf("compareSemver(%q, %q) sign = %d, want %d", tc.a, tc.b, got, tc.want)
+			}
+			if got := semverSign(compareSemver(tc.b, tc.a)); got != -tc.want {
+				t.Errorf("compareSemver(%q, %q) sign = %d, want %d (antisymmetry)", tc.b, tc.a, got, -tc.want)
+			}
+		})
+	}
+}
+
+// TestValidateSDKCompatibilityHugeMajors: a floor and ceiling whose majors are
+// distinct but beyond the int range are two supported majors, not one, and a
+// floor newer than its ceiling is refused whatever the magnitude.
+func TestValidateSDKCompatibilityHugeMajors(t *testing.T) {
+	bundle := func(floor, ceiling string) Bundle {
+		return Bundle{ID: "smoke", SDKFloor: floor, SDKCeiling: ceiling}
+	}
+	if err := validateSDKCompatibility(bundle("99999999999999999998.0.0", "99999999999999999999.0.0")); err == nil {
+		t.Error("distinct huge majors were accepted as one supported major")
+	}
+	if err := validateSDKCompatibility(bundle("1.0.0-20260101123456789013", "1.0.0-20260101123456789012")); err == nil {
+		t.Error("a floor newer than the ceiling was accepted")
+	}
+	if err := validateSDKCompatibility(bundle("1.0.0-20260101123456789012", "1.0.0-20260101123456789013")); err != nil {
+		t.Errorf("floor older than ceiling refused: %v", err)
+	}
+}
