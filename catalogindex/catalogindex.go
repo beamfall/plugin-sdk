@@ -278,8 +278,14 @@ func canonicalJSON(v any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Decode numbers as json.Number so they keep their exact text. Decoding
+	// into float64 rounds an integer above 2^53 (a uint64 Sequence), which
+	// would let two different values canonicalize, and therefore verify,
+	// under the same signature.
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
 	var generic any
-	if err := json.Unmarshal(raw, &generic); err != nil {
+	if err := dec.Decode(&generic); err != nil {
 		return nil, err
 	}
 	return marshalCanonical(generic)

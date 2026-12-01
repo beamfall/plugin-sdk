@@ -544,3 +544,27 @@ func FuzzParseAndVerify(f *testing.F) {
 		}
 	})
 }
+
+// TestSignatureBindsSequenceBeyondFloat64Precision: canonicalization once
+// decoded every number as float64, so sequence values above 2^53 that round to
+// the same float shared one signing payload. A document signed at 2^53+1 then
+// verified with its sequence rewritten to 2^53, defeating the monotonic
+// sequence check the signature is meant to protect.
+func TestSignatureBindsSequenceBeyondFloat64Precision(t *testing.T) {
+	const signedSeq, forgedSeq = "9007199254740993", "9007199254740992" // 2^53+1, 2^53
+	signed := buildSigned(t, fixtureOpts{index: func(i *Index) { i.Sequence = 9007199254740993 }})
+	raw, err := json.Marshal(signed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseAndVerify(raw, fixtureRoots(), 0); err != nil {
+		t.Fatalf("untampered document refused: %v", err)
+	}
+	forged := bytes.Replace(raw, []byte(`"sequence":`+signedSeq), []byte(`"sequence":`+forgedSeq), 1)
+	if bytes.Equal(forged, raw) {
+		t.Fatalf("sequence %s not found in %s", signedSeq, raw)
+	}
+	if _, err := ParseAndVerify(forged, fixtureRoots(), 0); !errors.Is(err, ErrSignature) {
+		t.Fatalf("ParseAndVerify with a rewritten sequence = %v, want %v", err, ErrSignature)
+	}
+}
