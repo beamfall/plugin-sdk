@@ -283,6 +283,13 @@ import "unsafe"
 
 var _ = unsafe.Sizeof(0)
 `},
+		{"C", `package plugin
+
+// #include <unistd.h>
+import "C"
+
+var _ = C.getpid
+`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -426,4 +433,35 @@ func writeAllowedImportFixture(t *testing.T, files map[string]string) string {
 		}
 	}
 	return root
+}
+
+// TestAllowedImportsRejectsUnlistedFSWriters: os.MkdirTemp and os.Lchown create
+// or change filesystem entries just as os.Mkdir and os.Chown do, and
+// io/ioutil's TempFile and TempDir are the deprecated twins of os.CreateTemp and
+// os.MkdirTemp; none may slip past the write ban by being absent from its list.
+// Each is referenced as a function value, which the gate also rejects.
+func TestAllowedImportsRejectsUnlistedFSWriters(t *testing.T) {
+	cases := []struct{ name, imp, call string }{
+		{"os.MkdirTemp", "os", "os.MkdirTemp"},
+		{"os.Lchown", "os", "os.Lchown"},
+		{"ioutil.TempFile", "io/ioutil", "ioutil.TempFile"},
+		{"ioutil.TempDir", "io/ioutil", "ioutil.TempDir"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := writeAllowedImportFixture(t, map[string]string{
+				"go.mod": "module example.com/plugin\n\ngo 1.26.4\n",
+				"domain.go": fmt.Sprintf(`package plugin
+
+import %q
+
+var _ = %s
+`, tc.imp, tc.call),
+			})
+			err := checkAllowedImports(root)
+			if err == nil || !strings.Contains(err.Error(), "filesystem writes are not allowed") {
+				t.Fatalf("checkAllowedImports() = %v, want filesystem write rejection", err)
+			}
+		})
+	}
 }
