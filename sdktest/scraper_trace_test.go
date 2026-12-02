@@ -414,3 +414,53 @@ func TestScraperTraceLuceneQueryPlaceholder(t *testing.T) {
 		},
 	})
 }
+
+// TestScraperTraceSubstitutesInOnePass: a value that reads like another
+// placeholder is inserted as written. Substituting variable by variable
+// re-scanned inserted text, so the id "{query}" or the query "{page}" were
+// expanded again, and with the variables in a map the result changed from run
+// to run.
+func TestScraperTraceSubstitutesInOnePass(t *testing.T) {
+	spec := tmdbLikeSpec()
+	input := tmdbLikeInput()
+	input.Query, input.ID = "{page}", "{query}"
+	want := []string{
+		"https://api.example.test/search?query={page}&page=1",
+		"https://api.example.test/search?query={page}&page=2",
+		"https://api.example.test/movie/{query}",
+	}
+	for run := 0; run < 50; run++ {
+		got := CompileScraperTrace(spec, input)
+		if len(got.Requests) != len(want) {
+			t.Fatalf("run %d: %d requests, want %d", run, len(got.Requests), len(want))
+		}
+		for i, request := range got.Requests {
+			if request.URL != want[i] {
+				t.Fatalf("run %d: request %d URL = %q, want %q", run, i, request.URL, want[i])
+			}
+		}
+	}
+}
+
+// TestStringifyScalarLargeIntegers: an integral number beyond int64 renders
+// as its digits. The integer conversion overflowed and rendered every such
+// number as -9223372036854775808.
+func TestStringifyScalarLargeIntegers(t *testing.T) {
+	cases := []struct {
+		in   float64
+		want string
+	}{
+		{2020, "2020"},
+		{-3, "-3"},
+		{1e18, "1000000000000000000"},
+		{1e19, "10000000000000000000"},
+		{-1e19, "-10000000000000000000"},
+		{1e21, "1000000000000000000000"},
+		{1.5, "1.5"},
+	}
+	for _, tc := range cases {
+		if got, ok := stringifyScalar(tc.in); !ok || got != tc.want {
+			t.Errorf("stringifyScalar(%v) = %q, %v; want %q", tc.in, got, ok, tc.want)
+		}
+	}
+}

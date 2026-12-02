@@ -2,6 +2,7 @@ package sdktest
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"regexp"
@@ -206,12 +207,17 @@ func substitutionVars(input TraceInput) map[string]string {
 
 // substitute replaces every recognized {var} in tmpl. {page} is filled per call.
 // Unrecognized placeholders are left verbatim (they are not scraper variables).
+// It substitutes in one pass, so a value that itself reads "{page}" or "{id}"
+// is inserted as written; replacing variable by variable re-scanned inserted
+// values, and because the variables sit in a map the result then depended on
+// iteration order.
 func substitute(tmpl string, vars map[string]string, page int) string {
-	out := tmpl
-	for name, value := range vars {
-		out = strings.ReplaceAll(out, "{"+name+"}", value)
+	pairs := make([]string, 0, 2*len(vars)+2)
+	for _, name := range slices.Sorted(maps.Keys(vars)) {
+		pairs = append(pairs, "{"+name+"}", vars[name])
 	}
-	return strings.ReplaceAll(out, "{page}", strconv.Itoa(page))
+	pairs = append(pairs, "{page}", strconv.Itoa(page))
+	return strings.NewReplacer(pairs...).Replace(tmpl)
 }
 
 func compileRequests(spec sdk.ScraperSpec, input TraceInput, vars map[string]string, auth AuthPlacement, skipSearch bool) []TraceRequest {
@@ -606,7 +612,12 @@ func stringifyScalar(v any) (string, bool) {
 		return strconv.FormatBool(t), true
 	case float64:
 		if !math.IsInf(t, 0) && !math.IsNaN(t) && t == math.Trunc(t) {
-			return strconv.FormatInt(int64(t), 10), true
+			if math.Abs(t) < 1<<63 {
+				return strconv.FormatInt(int64(t), 10), true
+			}
+			// Beyond int64 the conversion overflows (it yields the minimum
+			// int64), so write the integer's digits directly, as above.
+			return strconv.FormatFloat(t, 'f', -1, 64), true
 		}
 		return strconv.FormatFloat(t, 'g', -1, 64), true
 	default:

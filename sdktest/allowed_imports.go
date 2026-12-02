@@ -24,9 +24,11 @@ var fsWriteCalls = map[string]bool{
 	"Chtimes":    true,
 	"Create":     true,
 	"CreateTemp": true,
+	"Lchown":     true,
 	"Link":       true,
 	"Mkdir":      true,
 	"MkdirAll":   true,
+	"MkdirTemp":  true,
 	"OpenFile":   true,
 	"Remove":     true,
 	"RemoveAll":  true,
@@ -34,6 +36,14 @@ var fsWriteCalls = map[string]bool{
 	"Symlink":    true,
 	"Truncate":   true,
 	"WriteFile":  true,
+}
+
+// ioutilWriteCalls are the io/ioutil functions that create files or
+// directories, the deprecated twins of the os writers above.
+var ioutilWriteCalls = map[string]bool{
+	"TempDir":   true,
+	"TempFile":  true,
+	"WriteFile": true,
 }
 
 var httpOutboundCalls = map[string]bool{
@@ -48,10 +58,12 @@ var httpOutboundCalls = map[string]bool{
 // deniedImports are packages plugin domain code may never import, regardless of
 // file: raw sockets ("net"), mail ("net/smtp"), process spawning ("os/exec"),
 // dynamic loading ("plugin"), and the type-safety escapes ("syscall",
-// "unsafe"). "net/http" has its own rule (adapter seam files only) and is not
+// "unsafe", and cgo's pseudo-package "C", whose preamble can compile arbitrary
+// C that opens sockets or spawns processes). "net/http" has its own rule (adapter seam files only) and is not
 // listed here; the rest of the network-capable net/* tree is caught by
 // networkCapableImport rather than enumerated here.
 var deniedImports = map[string]bool{
+	"C":        true,
 	"net":      true,
 	"net/smtp": true,
 	"os/exec":  true,
@@ -102,7 +114,7 @@ var osProcessCalls = map[string]bool{
 // domain code:
 //
 //   - imports a denied package: "net", "net/smtp", "os/exec", "plugin",
-//     "syscall", or "unsafe";
+//     "syscall", "unsafe", or cgo's "C";
 //   - imports any other network-capable net/* package (net/rpc, net/textproto,
 //     net/http/httputil, …) anywhere — the transitive-reach guard, since a
 //     module-wide walk catches such a package pulled in through a local helper;
@@ -298,7 +310,7 @@ func usageIssues(fset *token.FileSet, rel string, file *ast.File, imports map[st
 					issues = append(issues, issueAt(fset, rel, node.Sel.Pos(), "process control (os.StartProcess/os.FindProcess) is not allowed in plugin domain modules"))
 				}
 			case "io/ioutil":
-				if node.Sel.Name == "WriteFile" {
+				if ioutilWriteCalls[node.Sel.Name] {
 					issues = append(issues, issueAt(fset, rel, node.Sel.Pos(), "filesystem writes are not allowed outside SDK-declared hook seams"))
 				}
 			}

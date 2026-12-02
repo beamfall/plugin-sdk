@@ -221,6 +221,9 @@ func TestValidChildKeySegment(t *testing.T) {
 		{"3", true}, {"abc-123", true}, {"a b", true},
 		{"", false}, {".", false}, {"..", false}, {"a/b", false}, {`a\b`, false},
 		{"a%2Fb", false}, {"a%2fb", false}, {"a?b", false}, {"a#b", false},
+		{"%2e", false}, {"%2E", false}, {"%2e%2e", false}, {".%2e", false}, {"%2E%2E", false},
+		{"a%5cb", false}, {"a%5Cb", false}, {"a%3fb", false}, {"a%23b", false},
+		{"%2e%2ex", true}, {"100%", true}, {"a%zz", true}, {"50%25", true},
 	}
 	for _, tc := range cases {
 		if got := ValidChildKeySegment(tc.key); got != tc.want {

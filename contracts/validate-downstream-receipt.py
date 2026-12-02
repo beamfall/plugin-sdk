@@ -24,9 +24,12 @@ import sys
 CONTRACTS_DIR = os.path.dirname(os.path.abspath(__file__))
 SCHEMA_PATH = os.path.join(CONTRACTS_DIR, "downstream-conformance-receipt.schema.json")
 TESTDATA_DIR = os.path.join(CONTRACTS_DIR, "testdata")
-ABSOLUTE_HTTPS = re.compile(r"^https://[^/\s]+/\S*$")
+# Matched with fullmatch: a "$" also matches before a trailing newline, so an
+# anchored match() would accept a value ending in "\n". re.ASCII keeps "\d" to
+# the digits 0-9 rather than every Unicode decimal digit.
+ABSOLUTE_HTTPS = re.compile(r"https://[^/\s]+/\S*", re.ASCII)
 UTC_DATE_TIME = re.compile(
-    r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$"
+    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})", re.ASCII
 )
 
 
@@ -52,14 +55,20 @@ def check_type(schema, value, where):
     return ["%s must have type %s" % (where, expected)]
 
 
+def same_json(left, right):
+    """JSON equality that keeps types apart: Python's == treats true as 1 and
+    1.0 as 1, but a JSON boolean or non-integer number is never the integer."""
+    return type(left) is type(right) and left == right
+
+
 def check_const(schema, value, where):
-    if "const" not in schema or value == schema["const"]:
+    if "const" not in schema or same_json(value, schema["const"]):
         return []
     return ["%s does not match its schema constant" % where]
 
 
 def check_enum(schema, value, where):
-    if "enum" not in schema or value in schema["enum"]:
+    if "enum" not in schema or any(same_json(value, member) for member in schema["enum"]):
         return []
     return ["%s is outside its schema enum" % where]
 
@@ -84,9 +93,9 @@ def check_format(schema, value, where):
     fmt = schema.get("format")
     if fmt is None or not isinstance(value, str):
         return []
-    if fmt == "uri" and not ABSOLUTE_HTTPS.match(value):
+    if fmt == "uri" and not ABSOLUTE_HTTPS.fullmatch(value):
         return ["%s is not an absolute HTTPS URI" % where]
-    if fmt == "date-time" and not UTC_DATE_TIME.match(value):
+    if fmt == "date-time" and not UTC_DATE_TIME.fullmatch(value):
         return ["%s is not an RFC 3339 date-time" % where]
     return []
 

@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -230,10 +229,15 @@ func ValidateBundle(bundle Bundle) error {
 				return fmt.Errorf("plugin %s: action %q permission %q is not in {%s}", bundle.ID, action.ID, permission, strings.Join(PermissionKinds(), ", "))
 			}
 		}
+		inputFields := map[string]bool{}
 		for _, field := range action.InputFields {
 			if err := validateConfigField(bundle.ID, "action "+action.ID+" input field", field); err != nil {
 				return err
 			}
+			if inputFields[field.Name] {
+				return fmt.Errorf("plugin %s: action %q declares duplicate input field %q", bundle.ID, action.ID, field.Name)
+			}
+			inputFields[field.Name] = true
 		}
 		if err := validateLocaleString(action.Confirmation); err != nil {
 			return fmt.Errorf("plugin %s: action %q confirmation: %w", bundle.ID, action.ID, err)
@@ -263,7 +267,15 @@ func ValidateBundle(bundle Bundle) error {
 		}
 		kindArchetypes[kind.Name] = kind.Archetype
 		containerKinds[kind.Name] = kind.Archetype == "container"
+		kindFieldNames := map[string]bool{}
 		for _, field := range kind.Fields {
+			if strings.TrimSpace(field.Name) == "" {
+				return fmt.Errorf("plugin %s: kind %q declares a field with a blank name", bundle.ID, kind.Name)
+			}
+			if kindFieldNames[field.Name] {
+				return fmt.Errorf("plugin %s: kind %q declares duplicate field %q", bundle.ID, kind.Name, field.Name)
+			}
+			kindFieldNames[field.Name] = true
 			if !slices.Contains(FieldTypes(), field.Type) {
 				return fmt.Errorf("plugin %s: kind %q field %q uses unknown type %q", bundle.ID, kind.Name, field.Name, field.Type)
 			}
@@ -277,10 +289,15 @@ func ValidateBundle(bundle Bundle) error {
 				return fmt.Errorf("plugin %s: kind %q field %q is searchable but type %q, only text fields can be searchable", bundle.ID, kind.Name, field.Name, field.Type)
 			}
 		}
+		kindSlots := map[string]bool{}
 		for _, slot := range kind.ArtworkSlots {
 			if !slices.Contains(ArtworkSlots(), slot) {
 				return fmt.Errorf("plugin %s: kind %q uses unknown artwork slot %q", bundle.ID, kind.Name, slot)
 			}
+			if kindSlots[slot] {
+				return fmt.Errorf("plugin %s: kind %q declares duplicate artwork slot %q", bundle.ID, kind.Name, slot)
+			}
+			kindSlots[slot] = true
 		}
 		flagFields := map[string]bool{}
 		numberFields := map[string]bool{}
@@ -347,7 +364,15 @@ func ValidateBundle(bundle Bundle) error {
 		}
 	}
 	for _, kind := range bundle.EntityKinds {
+		relationNames := map[string]bool{}
 		for _, relation := range kind.Relations {
+			if strings.TrimSpace(relation.Name) == "" {
+				return fmt.Errorf("plugin %s: kind %q declares a relation with a blank name", bundle.ID, kind.Name)
+			}
+			if relationNames[relation.Name] {
+				return fmt.Errorf("plugin %s: kind %q declares duplicate relation %q", bundle.ID, kind.Name, relation.Name)
+			}
+			relationNames[relation.Name] = true
 			if relation.Cardinality != "" && !slices.Contains(RelationCardinalities(), relation.Cardinality) {
 				return fmt.Errorf("plugin %s: kind %q relation %q uses unknown cardinality %q", bundle.ID, kind.Name, relation.Name, relation.Cardinality)
 			}
@@ -1996,11 +2021,39 @@ func CompatibleWithSDK(bundle Bundle, sdkVersion string) bool {
 func compareSemver(a, b string) int {
 	ax, bx := releaseTriple(a), releaseTriple(b)
 	for i := 0; i < 3; i++ {
-		if ax[i] != bx[i] {
-			return ax[i] - bx[i]
+		if c := compareDigits(ax[i], bx[i]); c != 0 {
+			return c
 		}
 	}
 	return comparePreRelease(preRelease(a), preRelease(b))
+}
+
+// compareDigits orders two non-negative decimal numbers written as digit
+// strings of any length, so a version component or numeric pre-release field
+// beyond the int range still compares exactly instead of saturating (strconv
+// clamps an out-of-range number to the maximum int, which made two distinct
+// huge values compare equal). Leading zeros are ignored. Returns <0, 0, >0.
+func compareDigits(a, b string) int {
+	a, b = strings.TrimLeft(a, "0"), strings.TrimLeft(b, "0")
+	if len(a) != len(b) {
+		return len(a) - len(b)
+	}
+	return strings.Compare(a, b)
+}
+
+// isDigits reports whether s is a non-empty run of ASCII digits: a SemVer
+// numeric identifier. A field such as "-1" or "+1" is alphanumeric, which
+// strconv.Atoi would have read as a signed number.
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // preRelease returns the pre-release identifier of a semver string (the segment
@@ -2043,32 +2096,34 @@ func comparePreRelease(a, b string) int {
 // numeric fields rank below alphanumeric ones; two numerics compare
 // numerically; two alphanumerics compare in ASCII order.
 func comparePreReleaseField(a, b string) int {
-	an, aNum := strconv.Atoi(a)
-	bn, bNum := strconv.Atoi(b)
+	aNum, bNum := isDigits(a), isDigits(b)
 	switch {
-	case aNum == nil && bNum == nil:
-		return an - bn
-	case aNum == nil:
+	case aNum && bNum:
+		return compareDigits(a, b)
+	case aNum:
 		return -1
-	case bNum == nil:
+	case bNum:
 		return 1
 	default:
 		return strings.Compare(a, b)
 	}
 }
 
-// releaseTriple extracts the [major, minor, patch] integers from a semver
-// string, dropping any pre-release/build suffix.
-func releaseTriple(v string) [3]int {
+// releaseTriple extracts the [major, minor, patch] components from a semver
+// string as digit strings without leading zeros, dropping any pre-release or
+// build suffix. They stay strings so no component can overflow an int; compare
+// them with compareDigits.
+func releaseTriple(v string) [3]string {
 	core, _, _ := strings.Cut(v, "-")
 	core, _, _ = strings.Cut(core, "+")
-	var out [3]int
+	out := [3]string{"0", "0", "0"}
 	for i, part := range strings.SplitN(core, ".", 3) {
 		if i >= 3 {
 			break
 		}
-		n, _ := strconv.Atoi(part)
-		out[i] = n
+		if part = strings.TrimLeft(part, "0"); part != "" {
+			out[i] = part
+		}
 	}
 	return out
 }

@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -403,11 +404,25 @@ type ChildListing struct {
 }
 
 // ValidChildKeySegment reports whether v is safe to use as a single child
-// listing path segment. Core must also check that the key was returned by the
-// previous level and URL-escape it before substituting it.
+// listing path segment: non-empty, not "." or "..", and free of the path
+// separators "/" and "\" and the URL delimiters "?" and "#", whether written
+// directly or percent-encoded (so "%2e%2e", "%5c" and "%3f" are refused as
+// "..", "\" and "?" are). Core must also check that the key was returned by
+// the previous level and URL-escape it before substituting it.
 func ValidChildKeySegment(v string) bool {
-	return v != "" && v != "." && v != ".." && !strings.ContainsAny(v, `/\?#`) &&
-		!strings.Contains(v, "%2f") && !strings.Contains(v, "%2F")
+	if !plainChildKeySegment(v) || strings.Contains(v, "%2f") || strings.Contains(v, "%2F") {
+		return false
+	}
+	// A segment a server or proxy decodes must not turn into a separator or a
+	// dot segment. A malformed escape does not decode and is left as written.
+	if decoded, err := url.PathUnescape(v); err == nil && decoded != v {
+		return plainChildKeySegment(decoded)
+	}
+	return true
+}
+
+func plainChildKeySegment(v string) bool {
+	return v != "" && v != "." && v != ".." && !strings.ContainsAny(v, `/\?#`)
 }
 
 // ValidateLookupByIDTemplates checks a scraper's LookupByIDTemplate map: every
