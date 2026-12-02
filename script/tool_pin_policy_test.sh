@@ -3,9 +3,9 @@ set -euo pipefail
 
 readonly tool_module="golang.org/x/vuln"
 readonly tool_package="${tool_module}/cmd/govulncheck"
-readonly tool_version="v1.6.0"
-readonly module_sum="${tool_module} ${tool_version} h1:FeMO9Rm/HwyduOztbvKcOw+zvDEPr4I4aQNSfevFcKY="
-readonly module_file_sum="${tool_module} ${tool_version}/go.mod h1:bWlG2493/sjR7ksvicBgMrznH3eYQEyK8ifUYBrqUbg="
+readonly tool_version="v1.10.0"
+readonly module_sum="${tool_module} ${tool_version} h1:W/Im35AGknunDiqBysVe9VoMfaeTJE7lptrD+1s//aE="
+readonly module_file_sum="${tool_module} ${tool_version}/go.mod h1:kNpckBWtSQiR+USd0ZgdhJCCWf/ZXOl1+n3Wybcj8eE="
 readonly tools_dir="tools"
 readonly tools_go_mod="${tools_dir}/go.mod"
 readonly tools_go_sum="${tools_dir}/go.sum"
@@ -20,7 +20,7 @@ fail() {
   fail "${tools_go_mod} must declare exactly one ${tool_package} tool"
 [[ "$(grep -Ec '^[[:space:]]*golang\.org/x/vuln[[:space:]]+' "$tools_go_mod")" == 1 ]] ||
   fail "${tools_go_mod} must contain exactly one ${tool_module} requirement"
-[[ "$(grep -Ec '^[[:space:]]*golang\.org/x/vuln v1\.6\.0 // indirect$' "$tools_go_mod")" == 1 ]] ||
+[[ "$(grep -Ec '^[[:space:]]*golang\.org/x/vuln v1\.10\.0 // indirect$' "$tools_go_mod")" == 1 ]] ||
   fail "${tools_go_mod} must require ${tool_module} ${tool_version}"
 [[ "$(grep -Ec '^golang\.org/x/vuln[[:space:]]+' "$tools_go_sum")" == 2 ]] ||
   fail "${tools_go_sum} must contain exactly two ${tool_module} checksum entries"
