@@ -907,6 +907,54 @@ fi
 
 fixture_tmp="$(mktemp -d)"
 trap 'rm -rf "$fixture_tmp"' EXIT INT TERM
+
+canary="$fixture_tmp/pr-credential-proof.sh"
+awk '
+  /^      - name: Prove pull requests have no integration credential$/ { step = 1; next }
+  step && /^      - / { exit }
+  step && /^        run: \|$/ { body = 1; next }
+  body { sub(/^          /, ""); print }
+' <<<"$conformance" >"$canary"
+[ -s "$canary" ] || fail "PR credential proof shell block is missing"
+mkdir "$fixture_tmp/bin" "$fixture_tmp/workspace"
+cat >"$fixture_tmp/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[ -z "${FUTURE_REPO_PAT:-}" ] || exit 91
+[ "${1:-}" = --disable ] || exit 92
+case " $* " in
+  *' -X POST '*' https://api.github.com/repos/Beamfall/plugin-adult/actions/workflows/conformance.yml/dispatches '*)
+    cat "$TMPDIR/dispatch-status" ;;
+  *' https://api.github.com/repos/Beamfall/plugin-adult '*)
+    cat "$TMPDIR/read-status" ;;
+  *) exit 93 ;;
+esac
+EOF
+chmod +x "$fixture_tmp/bin/curl"
+
+assert_canary() {
+  local read_status="$1" dispatch_status="$2" expected_error="${3:-}" output status=0
+  printf '%s\n' "$read_status" >"$fixture_tmp/read-status"
+  printf '%s\n' "$dispatch_status" >"$fixture_tmp/dispatch-status"
+  output="$(PATH="$fixture_tmp/bin:$PATH" TMPDIR="$fixture_tmp" \
+    GITHUB_WORKSPACE="$fixture_tmp/workspace" FUTURE_REPO_PAT=synthetic-parent-canary \
+    bash "$canary" 2>&1)" || status=$?
+  if [ -z "$expected_error" ]; then
+    [ "$status" -eq 0 ] || fail "PR credential proof rejected read $read_status / dispatch $dispatch_status: $output (exit $status)"
+  else
+    [ "$status" -eq 1 ] && [ "$output" = "::error::$expected_error" ] ||
+      fail "PR credential proof rejected read $read_status / dispatch $dispatch_status incorrectly: $output (exit $status)"
+  fi
+}
+
+assert_canary 404 401
+assert_canary 404 404
+assert_canary 401 404 'private repository read returned HTTP 401, want 404'
+assert_canary 200 404 'private repository read returned HTTP 200, want 404'
+for dispatch_status in 000 200 204 403 422 500 503; do
+  assert_canary 404 "$dispatch_status" "private workflow dispatch returned HTTP $dispatch_status, want 401 or 404"
+done
+
 run_fixture_case passing pass
 run_fixture_case dispatch-204 fail 30 "POST /repos/Beamfall/plugin-adult/actions/workflows/conformance.yml/dispatches returned HTTP 204, want 200"
 run_fixture_case missing fail 30 "dispatch response is missing workflow_run_id"
