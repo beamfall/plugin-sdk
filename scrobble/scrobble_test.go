@@ -776,6 +776,66 @@ func TestOpenDeadLetterCorruptFileErrors(t *testing.T) {
 	}
 }
 
+func TestRecordRejectsOversizedDeadLetterWithoutChangingFeed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dead-letters.json")
+	dl, err := OpenDeadLetter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dl.state.Entries = make([]DeadLetter, 0, 2)
+	if err := dl.Record(DeadLetter{MediaID: "previous"}); err != nil {
+		t.Fatal(err)
+	}
+	oversized := DeadLetter{MediaID: "oversized", LastError: strings.Repeat("x", maxDeadLetterBytes)}
+	if err := dl.Record(oversized); err == nil {
+		t.Fatal("Record accepted a file that OpenDeadLetter cannot read")
+	}
+	if entries := dl.Entries(); len(entries) != 1 || entries[0].MediaID != "previous" {
+		t.Fatal("failed write changed the in-memory feed")
+	}
+	if dl.state.Entries[:2][1].LastError != "" {
+		t.Fatal("failed write retained the oversized entry in unused feed capacity")
+	}
+	reopened, err := OpenDeadLetter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries := reopened.Entries(); len(entries) != 1 || entries[0].MediaID != "previous" {
+		t.Fatal("failed write changed the on-disk feed")
+	}
+	if err := dl.Record(DeadLetter{MediaID: "next"}); err != nil {
+		t.Fatalf("ordinary write after rejection: %v", err)
+	}
+}
+
+func TestRecordEvictsOnlyOldestEntriesWhenByteLimitIsReached(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "dead-letters.json")
+	dl, err := OpenDeadLetter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	large := strings.Repeat("x", maxDeadLetterBytes/2)
+	for _, entry := range []DeadLetter{
+		{MediaID: "old-large", LastError: large, At: time.Unix(1, 0)},
+		{MediaID: "middle-small", At: time.Unix(2, 0)},
+		{MediaID: "new-large", LastError: large, At: time.Unix(3, 0)},
+	} {
+		if err := dl.Record(entry); err != nil {
+			t.Fatalf("record %s: %v", entry.MediaID, err)
+		}
+	}
+	reopened, err := OpenDeadLetter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, feed := range []*FileDeadLetter{dl, reopened} {
+		entries := feed.Entries()
+		if len(entries) != 2 || entries[0].MediaID != "new-large" || entries[1].MediaID != "middle-small" {
+			t.Fatal("the feed did not preserve both newest entries")
+		}
+	}
+}
+
 func TestOpenDeadLetterRejectsOversizedFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "oversized.json")
 	f, err := os.Create(path)

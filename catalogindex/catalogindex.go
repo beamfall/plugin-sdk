@@ -23,9 +23,10 @@ import (
 	"fmt"
 	"io"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/beamfall/plugin-sdk/internal/semver"
 )
 
 // SchemaVersion is the only catalog index schema ParseAndVerify accepts.
@@ -220,10 +221,10 @@ func validateEntry(entry Entry) error {
 	if strings.ContainsAny(entry.DeliveryRef, "/?#") || strings.Contains(entry.DeliveryRef, "://") {
 		return ErrInvalid
 	}
-	_, versionOK := parseSemver(entry.Version)
-	floor, floorOK := parseSemver(entry.SDKFloor)
-	ceiling, ceilingOK := parseSemver(entry.SDKCeiling)
-	if !versionOK || (entry.SDKFloor != "" && !floorOK) || (entry.SDKCeiling != "" && !ceilingOK) || (floorOK && ceilingOK && compareSemver(floor, ceiling) > 0) {
+	if !semver.Valid(entry.Version) ||
+		(entry.SDKFloor != "" && !semver.Valid(entry.SDKFloor)) ||
+		(entry.SDKCeiling != "" && !semver.Valid(entry.SDKCeiling)) ||
+		(entry.SDKFloor != "" && entry.SDKCeiling != "" && semver.Compare(entry.SDKFloor, entry.SDKCeiling) > 0) {
 		return ErrInvalid
 	}
 	return nil
@@ -237,40 +238,6 @@ func isSHA256(value string) bool {
 func isLowerHex(value string, size int) bool {
 	decoded, err := hex.DecodeString(value)
 	return err == nil && len(decoded) == size && value == strings.ToLower(value)
-}
-
-func parseSemver(value string) ([3]uint64, bool) {
-	var parsed [3]uint64
-	if value == "" {
-		return parsed, false
-	}
-	parts := strings.Split(strings.SplitN(value, "-", 2)[0], ".")
-	if len(parts) != 3 {
-		return parsed, false
-	}
-	for i, part := range parts {
-		if part == "" || (len(part) > 1 && part[0] == '0') {
-			return parsed, false
-		}
-		n, err := strconv.ParseUint(part, 10, 64)
-		if err != nil {
-			return parsed, false
-		}
-		parsed[i] = n
-	}
-	return parsed, true
-}
-
-func compareSemver(a, b [3]uint64) int {
-	for i := range a {
-		if a[i] < b[i] {
-			return -1
-		}
-		if a[i] > b[i] {
-			return 1
-		}
-	}
-	return 0
 }
 
 func canonicalJSON(v any) ([]byte, error) {

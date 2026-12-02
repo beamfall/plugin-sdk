@@ -99,10 +99,8 @@ func parseSegment(part string) (Segment, bool) {
 		return Segment{}, false
 	}
 	predicate, segment.FilterAll = strings.CutPrefix(predicate, "?")
-	if segment.FilterAll {
-		if _, balanced := splitPath(predicate, "."); !balanced {
-			return Segment{}, false
-		}
+	if _, balanced := splitPath(predicate, "."); !balanced {
+		return Segment{}, false
 	}
 	for _, condition := range strings.Split(predicate, ",") {
 		name, value, found := strings.Cut(condition, "=")

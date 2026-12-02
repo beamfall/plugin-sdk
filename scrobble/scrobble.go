@@ -815,11 +815,22 @@ func OpenDeadLetter(path string) (*FileDeadLetter, error) {
 func (dl *FileDeadLetter) Record(entry DeadLetter) error {
 	dl.mu.Lock()
 	defer dl.mu.Unlock()
-	dl.state.Entries = append(dl.state.Entries, entry)
-	if len(dl.state.Entries) > maxDeadLetters {
-		dl.state.Entries = dl.state.Entries[len(dl.state.Entries)-maxDeadLetters:]
+	next := dl.state
+	next.Entries = append(next.Entries, entry)
+	data, first, err := marshalDeadLetterSnapshot(next)
+	if err == nil {
+		err = dl.persistLocked(data)
 	}
-	return dl.persistLocked()
+	if err != nil {
+		// An append may reuse live capacity. Release the rejected entry
+		// so a large error string cannot linger outside the visible feed.
+		next.Entries[len(next.Entries)-1] = DeadLetter{}
+		return err
+	}
+	clear(next.Entries[:first])
+	next.Entries = next.Entries[first:]
+	dl.state = next
+	return nil
 }
 
 // Entries returns a copy of the current dead-letter feed, newest first — the
@@ -833,12 +844,39 @@ func (dl *FileDeadLetter) Entries() []DeadLetter {
 	return out
 }
 
-func (dl *FileDeadLetter) persistLocked() error {
-	dl.state.Version = 1
-	data, err := json.MarshalIndent(dl.state, "", "  ")
+func marshalDeadLetterSnapshot(state deadLetterState) ([]byte, int, error) {
+	entries := state.Entries
+	first := max(0, len(entries)-maxDeadLetters)
+	state.Entries = entries[first:]
+	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
+	if len(data) <= maxDeadLetterBytes {
+		return data, first, nil
+	}
+	// Encoding a shorter suffix always uses fewer bytes. Search for the
+	// longest suffix that fits while keeping the new entry.
+	for low, high := first+1, len(entries); low < high; {
+		mid := low + (high-low)/2
+		state.Entries = entries[mid:]
+		candidate, err := json.MarshalIndent(state, "", "  ")
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(candidate) > maxDeadLetterBytes {
+			low = mid + 1
+			continue
+		}
+		data, first, high = candidate, mid, mid
+	}
+	if len(data) > maxDeadLetterBytes {
+		return nil, 0, fmt.Errorf("scrobble dead-letter file exceeds %d bytes", maxDeadLetterBytes)
+	}
+	return data, first, nil
+}
+
+func (dl *FileDeadLetter) persistLocked(data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(dl.path), 0o700); err != nil {
 		return err
 	}
@@ -849,9 +887,9 @@ func (dl *FileDeadLetter) persistLocked() error {
 	if err != nil {
 		return err
 	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
 		return err
 	}
 	// Sync before rename: without it a crash after the rename can leave a
@@ -859,11 +897,9 @@ func (dl *FileDeadLetter) persistLocked() error {
 	// with respect to the NAME, not the not-yet-flushed contents.
 	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
-		_ = os.Remove(tmp.Name())
 		return err
 	}
 	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmp.Name())
 		return err
 	}
 	return os.Rename(tmp.Name(), dl.path)

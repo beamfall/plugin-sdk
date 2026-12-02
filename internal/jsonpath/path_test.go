@@ -17,6 +17,8 @@ func TestParseListPaths(t *testing.T) {
 		{"a[?b.c=d]", []Segment{{Key: "a", Conditions: [][2]string{{"b.c", "d"}}, FilterAll: true}}, true},
 		{"a[?x=1,y=2]", []Segment{{Key: "a", Conditions: [][2]string{{"x", "1"}, {"y", "2"}}, FilterAll: true}}, true},
 		{"a[b.c=edition[1]].d", []Segment{{Key: "a", Conditions: [][2]string{{"b.c", "edition[1]"}}}, {Key: "d"}}, true},
+		{"a[b=edition[1][2]]", []Segment{{Key: "a", Conditions: [][2]string{{"b", "edition[1][2]"}}}}, true},
+		{"a[b=c][d=e]", nil, false},
 		{"a[?b=edition[1][2]]", []Segment{{Key: "a", Conditions: [][2]string{{"b", "edition[1][2]"}}, FilterAll: true}}, true},
 		{"", nil, false},
 		{"$.a", nil, false},
