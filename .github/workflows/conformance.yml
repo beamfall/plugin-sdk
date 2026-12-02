@@ -72,6 +72,7 @@ jobs:
       - run: gofmt -l . | tee /dev/stderr | (! grep -q .)
       - run: go vet ./...
       - run: script/gen-docs_test.sh
+      - run: python3 -I contracts/validate-downstream-receipt.py --controls
       - run: script/gate.sh --coverage-only
       - run: script/tool_pin_policy_test.sh
       - run: go -C tools tool govulncheck -C .. ./...

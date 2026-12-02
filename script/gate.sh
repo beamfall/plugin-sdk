@@ -147,6 +147,15 @@ if [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
   script/gen-docs_test.sh
 fi
 
+if [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
+  # The receipt validator's negative controls: every accept fixture must pass and
+  # every reject fixture must fail, so a validator that has degraded into a no-op
+  # fails the gate. `go test` also runs them, but skips silently without python3;
+  # running them here makes a missing interpreter a hard failure.
+  echo "== downstream receipt validator controls =="
+  python3 -I contracts/validate-downstream-receipt.py --controls
+fi
+
 echo "== release identity =="
 go test ./... -run 'TestReleaseVersion(Context|Invariant)$' -count=1
 while IFS= read -r head_tag; do
