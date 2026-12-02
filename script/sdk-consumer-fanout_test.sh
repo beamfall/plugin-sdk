@@ -25,6 +25,7 @@ import urllib.request
 
 API_VERSION = "2026-03-10"
 CANONICAL_JOB = "conformance"
+INITIAL_RUN_404_RETRIES = 3
 SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 WORKFLOW_PATH = ".github/workflows/conformance.yml"
 
@@ -133,8 +134,10 @@ class FixtureTransport:
             raise FanoutError(f"{len(self.requests)} fixture requests were not consumed")
 
 
-def api_json(transport, method, path, payload=None):
+def api_json(transport, method, path, payload=None, *, allow_not_found=False):
     status, body = transport.request(method, path, payload)
+    if status == 404 and allow_not_found:
+        return None
     if status != 200:
         raise FanoutError(f"{method} {path} returned HTTP {status}, want 200")
     if not isinstance(body, dict):
@@ -167,12 +170,20 @@ def validate_run_identity(run, run_id, consumer_sha):
 def wait_for_run(transport, repository, run_id, consumer_sha, timeout_seconds, poll_seconds):
     run_path = f"/repos/{repository}/actions/runs/{run_id}"
     deadline = transport.now() + timeout_seconds
+    initial_404_retries = INITIAL_RUN_404_RETRIES
     while transport.now() < deadline:
-        run = api_json(transport, "GET", run_path)
-        validate_run_identity(run, run_id, consumer_sha)
-        if run.get("status") == "completed":
-            return run
+        # GitHub can return the dispatch ID before that exact run is readable.
+        run = api_json(transport, "GET", run_path, allow_not_found=initial_404_retries > 0)
+        if run is None:
+            initial_404_retries -= 1
+        else:
+            validate_run_identity(run, run_id, consumer_sha)
+            initial_404_retries = 0
+            if run.get("status") == "completed":
+                return run
         remaining = deadline - transport.now()
+        if remaining <= 0:
+            break
         transport.sleep(min(poll_seconds, remaining))
     raise FanoutError(f"workflow run {run_id} timed out after {timeout_seconds // 60} minutes")
 
@@ -956,6 +967,10 @@ for dispatch_status in 000 200 204 403 422 500 503; do
 done
 
 run_fixture_case passing pass
+run_fixture_case initial-404-recovers pass
+run_fixture_case initial-404-persists fail 30 "GET /repos/Beamfall/plugin-adult/actions/runs/101 returned HTTP 404, want 200"
+run_fixture_case observed-run-404 fail 30 "GET /repos/Beamfall/plugin-adult/actions/runs/101 returned HTTP 404, want 200"
+run_fixture_case initial-403 fail 30 "GET /repos/Beamfall/plugin-adult/actions/runs/101 returned HTTP 403, want 200"
 run_fixture_case dispatch-204 fail 30 "POST /repos/Beamfall/plugin-adult/actions/workflows/conformance.yml/dispatches returned HTTP 204, want 200"
 run_fixture_case missing fail 30 "dispatch response is missing workflow_run_id"
 run_fixture_case missing-job fail 30 "workflow run 107 has 0 canonical conformance jobs, want 1"
