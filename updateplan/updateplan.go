@@ -747,7 +747,7 @@ func validIdentifiers(value string, numericNoLeadingZero bool) bool {
 		}
 		numeric := true
 		for _, r := range part {
-			if !(r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r == '-') {
+			if (r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && r != '-' {
 				return false
 			}
 			if r < '0' || r > '9' {
