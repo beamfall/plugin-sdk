@@ -5,7 +5,8 @@ This is the hand-authored concepts layer; exact signatures and field-level
 contracts live in the generated [API reference](reference/sdk.md)
 ([scrobble](reference/scrobble.md), [sdktest](reference/sdktest.md),
 [catalogindex](reference/catalogindex.md),
-[compatibility](reference/compatibility.md)), and the
+[compatibility](reference/compatibility.md),
+[updateplan](reference/updateplan.md)), and the
 architecture + dependency invariants live in the [README](../README.md).
 
 ## The shape of a plugin
@@ -38,6 +39,39 @@ Core consumes all of these through the SDK's types only. The SDK holds no
 store, no rendering, and no domain vocabulary — domain labels stay in the
 plugin, Core's wire schema stays generic (`Media` is the only wire entity;
 plugin Entity Kinds relate to it).
+
+## Update planning and child extensions
+
+The `updateplan` package is a host-side planning primitive, not a plugin
+loader. Its caller first verifies signed catalog metadata and immutable
+artifact digests, then supplies only that authenticated metadata to the pure
+offline resolver. The result is a deterministic, dependency-before-dependent
+plan. Fetching, staging, operator approval, rollback and activation remain
+Core responsibilities under ADR-0241; delivery URLs never affect selection or
+the plan digest.
+
+A package may declare typed extension slots for child modules. Each slot names
+an interface and API range plus permission and resource ceilings. A child binds
+to one exact parent slot and can only request a subset of that authority. Core
+must still intersect the result with server and operator policy. Children
+cannot declare further slots, and planning does not grant in-process execution;
+ADR-0241's declarative, WASM and isolated-worker runtime rules remain binding.
+
+## Declarative surfaces, not downloaded UI
+
+Plugins describe surfaces by composing host-rendered SDK primitives. A
+`LayoutSpec` chooses its role and optional archetype; ordered `SectionSpec`
+values select fixed section kinds and bind `SourceSpec` feeds, localized titles,
+artwork slots, playback affordances and bounded filter/sort choices. Clients own
+the native rendering, responsive behavior, focus/accessibility semantics and
+performance adaptations. Existing declarations do not carry HTML, JavaScript,
+CSS, SwiftUI, Compose or another client-executed view implementation.
+
+`ActionSpec` follows the same boundary: the plugin supplies localized labels,
+an optional host-known icon, declared risk, permissions and typed inputs. The
+client renders its native control and confirmation, while Core authorizes and
+performs the action. Plugins never provide an event-handler script or direct
+client network request.
 
 ## Declaring the Bundle
 

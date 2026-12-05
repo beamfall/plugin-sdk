@@ -13,6 +13,7 @@ readonly generated=(
   docs/reference/compatibility.md
   docs/reference/scrobble.md
   docs/reference/sdktest.md
+  docs/reference/updateplan.md
   llms.txt
   llms-full.txt
 )

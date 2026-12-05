@@ -5,6 +5,12 @@
 The next release is a minor, v0.5.0, for the live source seam below. `Version` stays at the 0.4.7
 compatibility identity.
 
+- CORE-202 adds `updateplan`, a pure offline resolver for already-authenticated,
+  digest-bound plugin releases. It deterministically closes dependency ranges
+  for an exact Core, SDK and platform target, hashes the semantic plan, and
+  rejects child extensions that exceed their parent's typed interface,
+  permission or resource ceilings. It performs no download, staging or
+  activation.
 - CORE-199 adds generic, capability-safe asynchronous producer contracts for
   operator-invoked plugin actions: bounded staged-file inputs, versioned opaque
   checkpoints and causation-bound jobs, explicit provider resource ceilings,

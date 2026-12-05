@@ -54,6 +54,16 @@ for album and podcast cover art. ADR-0003 clients skip slots they do not know, s
 map `square` stay valid for older clients. It ships in the next release, whose `Version` must
 match its unused tag; adopting plugins pin that version.
 
+## Unreleased: offline plugin update planning
+
+An additive package (CORE-202). `updateplan` resolves already-authenticated,
+digest-bound release metadata into a deterministic dependency-before-dependent
+plan for an exact Core, SDK and platform target. It also validates typed child
+extension bindings against the parent's interface, permission and resource
+ceilings. The package performs no network, signature, filesystem, staging or
+activation work and does not change existing Bundle or catalogindex behavior.
+It ships in a future coordinated release whose `Version` matches its unused tag.
+
 ## Unreleased: asynchronous producer contracts
 
 An additive, source-compatible change (CORE-199). `ActionSpec.Producer`

@@ -33,6 +33,7 @@ no telemetry.
 | [`scrobble`](docs/reference/scrobble.md) | A neutral scrobble dispatcher (`Dispatcher`) with retry, dead-letter, and skip handling. Your plugin supplies `Adapter`s for services such as Trakt or Last.fm; outbound requests are held to each adapter's declared origins, and `RedirectGuard` closes the redirect gap. |
 | [`catalogindex`](docs/reference/catalogindex.md) | Offline Ed25519 verification and local filtering of the signed plugin catalog index. No network I/O. |
 | [`compatibility`](docs/reference/compatibility.md) | The recorded compatibility matrix: which exact first-party plugin artifact passed conformance against which SDK version, and `Verify` to check a bundle against it. |
+| [`updateplan`](docs/reference/updateplan.md) | Pure offline resolution of already-authenticated, digest-bound plugin releases into a deterministic dependency plan, including typed child-extension authority checks. No network I/O or activation. |
 
 Use `$` for a bare JSON array in a scraper's `CandidatesPath` or child listing
 `ItemsPath`. A terminal predicate such as `data.rows[?kind.type=primary]` keeps
@@ -144,8 +145,9 @@ the [registry admission runbook](docs/registry-admission-runbook.md) for what ad
 - [Plugin authoring guide](docs/plugin-authoring.md): concepts, seams, and the conformance workflow.
 - API reference, generated from the Go doc comments: [`sdk`](docs/reference/sdk.md),
   [`sdktest`](docs/reference/sdktest.md), [`scrobble`](docs/reference/scrobble.md),
-  [`catalogindex`](docs/reference/catalogindex.md), and
-  [`compatibility`](docs/reference/compatibility.md).
+  [`catalogindex`](docs/reference/catalogindex.md),
+  [`compatibility`](docs/reference/compatibility.md), and
+  [`updateplan`](docs/reference/updateplan.md).
 - [Registry admission runbook](docs/registry-admission-runbook.md): the mechanical gates
   (`sdktest.Admit`, including the signed legal-metadata gate) and the manual legality and malware
   review.
