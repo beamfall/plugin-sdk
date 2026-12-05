@@ -27,6 +27,8 @@ const (
 	MaxStagedFileBytes        = int64(64 << 30)
 	MaxArtifactBytes          = int64(64 << 30)
 	MaxOpaqueCapabilityBytes  = 4096
+	MaxProducerJobIDBytes     = 128
+	MaxStagingObjectBytes     = 256
 	MaxCheckpointBytes        = 256 << 10
 	MaxDisplayFilenameBytes   = 255
 	MaxProvenanceComponents   = 32
@@ -392,7 +394,7 @@ func (c ProducerCheckpoint) Validate() error {
 // causation or checkpoint values.
 func (j ProducerJob) Validate() error {
 	if j.SchemaVersion != ProducerSchemaVersion || !validProducerName(j.Kind) ||
-		!validOpaqueID(j.JobID, 128) || !validOpaqueToken(j.ArtifactStagingCapability) ||
+		!validOpaqueID(j.JobID, MaxProducerJobIDBytes) || !validOpaqueToken(j.ArtifactStagingCapability) ||
 		len(j.Inputs) == 0 || len(j.Inputs) > MaxProducerInputs ||
 		!sha256Pattern.MatchString(j.PublicationIntentSHA256) || !validOpaqueToken(j.CausationToken) ||
 		!sha256Pattern.MatchString(j.BindingSHA256) {
@@ -414,7 +416,8 @@ func (j ProducerJob) Validate() error {
 // Validate checks a generated-artifact declaration without interpreting or
 // echoing its capability.
 func (a GeneratedArtifact) Validate() error {
-	if !validOpaqueID(a.JobID, 128) || !validProducerName(a.Name) || !validOpaqueID(a.StagingObject, 256) ||
+	if !validOpaqueID(a.JobID, MaxProducerJobIDBytes) || !validProducerName(a.Name) ||
+		!validOpaqueID(a.StagingObject, MaxStagingObjectBytes) ||
 		!validDisplayFilename(a.Filename) || !validCanonicalMediaType(a.MediaType) ||
 		a.SizeBytes <= 0 || a.SizeBytes > MaxArtifactBytes || !sha256Pattern.MatchString(a.SHA256) ||
 		len(a.Provenance) == 0 || len(a.Provenance) > MaxProvenanceComponents {
