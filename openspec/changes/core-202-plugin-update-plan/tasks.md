@@ -2,6 +2,7 @@
 
 - [x] 1.1 Specify deterministic offline update/dependency planning and typed child-slot authority.
 - [x] 1.2 Record how the planner fits the existing catalog, inventory and ADR-0241 `.bfp` lifecycle.
+- [x] 1.3 Record the declarative host-template model and its boundary from update planning.
 
 ## 2. Implementation
 
@@ -19,3 +20,8 @@
 ## 4. Close
 
 - [ ] 4.1 Archive this change after landing, before completing CORE-202.
+
+The typed client-surface contract is intentionally a later additive SDK slice. It requires template
+registry ownership, cross-client conformance fixtures and an ADR/API review before adding fields to
+`LayoutSpec` or introducing a parallel surface declaration. `updateplan` relies on exact Core/SDK
+compatibility and does not interpret presentation metadata.

@@ -89,6 +89,74 @@ child packages into activation requires a binding ADR-0241 amendment and
 ABI/contract entries; this change deliberately stops before that governance
 boundary.
 
+## Declarative cross-client surfaces
+
+The update service distributes plugin packages, not client implementations.
+Beamfall clients own a registry of tested surface templates and primitives.
+Plugins describe how those host components are populated; they never ship
+HTML, JavaScript, CSS, SwiftUI, Compose or another downloaded UI language.
+
+### Contract shape for a later SDK slice
+
+The current SDK already has the right foundation: `LayoutSpec` selects a role
+and optional archetype, `SectionSpec` composes fixed section kinds, `SourceSpec`
+binds server-evaluated data, `LocaleString` owns copy, artwork uses the closed
+`ArtworkSlots` vocabulary, filter/sort choices are bounded, and `ActionSpec`
+describes server-performed host-rendered actions. Existing declarations remain
+unchanged.
+
+A later, separately reviewed SDK slice can add an optional template reference
+and typed slot bindings (or a parallel surface declaration) with this shape:
+
+- a stable template ID plus inclusive compatible template-version range;
+- whether the surface is required, and an optional host-known fallback;
+- typed named slot bindings to existing `SourceSpec` data, `LocaleString` copy,
+  artwork slots/card styles, host-known action IDs and bounded visibility,
+  ordering, filter and sort choices;
+- selections from closed host theme-token and card-style vocabularies, never
+  raw CSS, arbitrary colors, layout constraints or executable callbacks;
+- per-slot cardinality/text/artwork bounds and template-owned responsive,
+  accessibility and performance budgets.
+
+Template definitions, slot schemas and conformance fixtures are Beamfall-owned
+cross-client contracts. Each template version is tested on supported iOS,
+Android, web and TV clients, including reduced-motion, larger text, focus and
+screen-reader behavior, narrow/wide layouts, large collections and constrained
+devices. Clients may lower effects or page sizes to stay within a performance
+budget without changing the plugin's data semantics.
+
+### Negotiation, fallback and overrides
+
+A host renders a template only when it implements a version inside the
+plugin's declared range. Unknown IDs, versions, slots or choice values are
+never guessed. A compatible declared fallback is used; otherwise an optional
+surface is omitted or a required surface fails with a named compatibility
+diagnostic. Existing `LayoutSpec`/`SectionSpec` declarations remain the legacy
+fallback and retain their current meaning on old and new clients.
+
+Plugin declarations set defaults and enumerate allowed choices. Operator
+overrides layer after plugin defaults, and profile overrides layer after the
+operator choice where policy permits. Overrides are stored separately from the
+signed package and can select only declared choices. Host safety,
+accessibility, parental-control and performance rules are final and may only
+reduce, hide or substitute presentation—not grant new plugin authority.
+
+### Child-module surface boundary
+
+A child may fill only a typed surface slot its selected parent exposes. The
+slot is checked alongside the child's parent interface, permission and
+resource ceilings. It grants no global overlay or shell access: navigation,
+accounts, profiles, settings, consent, authorization, updates and recovery are
+always Beamfall-owned. Children cannot publish further slots or use a
+dependency edge to inherit another module's surface authority.
+
+This surface contract belongs after template-registry ownership, cross-client
+fixtures and ADR/API review. It does not belong in `updateplan`: the planner
+already requires exact Core/SDK compatibility and must remain independent of
+presentation. Once the SDK contract exists, the authenticated release's SDK
+range gates its use; only a demonstrated independent compatibility dimension
+would justify adding template ranges to catalog/update metadata.
+
 ## Determinism and hostile-input bounds
 
 The resolver normalizes copies of input metadata, sorts candidates by SemVer and
@@ -115,3 +183,7 @@ selection and hashing.
 5. Complete ADR-0241 package/runtime waves and remove static plugin imports only
    after its parity, packaging and independent-audit gates pass. A minimal
    profile then ships Core plus only operator-selected `.bfp` packages.
+6. In a separate OpenSpec/ADR/API slice, register the host-owned surface
+   templates, typed slots and cross-client conformance fixtures, then add an
+   optional additive SDK declaration while retaining `LayoutSpec` as the
+   compatibility fallback.

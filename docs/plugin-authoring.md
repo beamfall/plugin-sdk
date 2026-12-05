@@ -57,6 +57,22 @@ must still intersect the result with server and operator policy. Children
 cannot declare further slots, and planning does not grant in-process execution;
 ADR-0241's declarative, WASM and isolated-worker runtime rules remain binding.
 
+## Declarative surfaces, not downloaded UI
+
+Plugins describe surfaces by composing host-rendered SDK primitives. A
+`LayoutSpec` chooses its role and optional archetype; ordered `SectionSpec`
+values select fixed section kinds and bind `SourceSpec` feeds, localized titles,
+artwork slots, playback affordances and bounded filter/sort choices. Clients own
+the native rendering, responsive behavior, focus/accessibility semantics and
+performance adaptations. Existing declarations do not carry HTML, JavaScript,
+CSS, SwiftUI, Compose or another client-executed view implementation.
+
+`ActionSpec` follows the same boundary: the plugin supplies localized labels,
+an optional host-known icon, declared risk, permissions and typed inputs. The
+client renders its native control and confirmation, while Core authorizes and
+performs the action. Plugins never provide an event-handler script or direct
+client network request.
+
 ## Declaring the Bundle
 
 `Bundle` is the root of everything declarative. The load-bearing parts:
