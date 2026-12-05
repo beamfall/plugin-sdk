@@ -54,6 +54,19 @@ for album and podcast cover art. ADR-0003 clients skip slots they do not know, s
 map `square` stay valid for older clients. It ships in the next release, whose `Version` must
 match its unused tag; adopting plugins pin that version.
 
+## Unreleased: asynchronous producer contracts
+
+An additive, source-compatible change (CORE-199). `ActionSpec.Producer`
+describes bounded staged-file inputs, provider resources and generated outputs;
+the runtime types carry opaque capabilities, resumable checkpoints, causation,
+digests and provenance. `publish-artifact` joins the closed permission
+vocabulary as high risk. Bundles that leave `Producer` nil validate unchanged.
+Bundles that use it require a coordinated SDK/Core release implementing the
+staging and server-retained publication support; older hosts reject the unknown permission
+and descriptor rather than granting a broader fallback. Duplicate entries in
+the existing `ActionSpec.RequiredPermissions` slice remain accepted for source
+and validation compatibility; permission checks treat them idempotently.
+
 ## v0.4.7: EntityKind.PluralDisplayName
 
 An additive, source-compatible patch (CORE-2820). `EntityKind.PluralDisplayName`

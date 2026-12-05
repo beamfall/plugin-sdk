@@ -26,6 +26,7 @@ var permissionKinds = []string{
 	"plugin-secret",
 	"status-write",
 	"plugin-job",
+	"publish-artifact",
 	"profile-link",
 	"request-ingest",
 	"request-file-mutation",
@@ -61,6 +62,11 @@ var permissionPolicies = map[string]PermissionPolicy{
 	"plugin-job": {
 		Label:       L("Run plugin jobs"),
 		Description: L("Allows the plugin to enqueue and run its own background jobs."),
+	},
+	"publish-artifact": {
+		Label:       L("Publish generated artifacts"),
+		Description: L("Allows the plugin to ask Core to validate and atomically publish a generated artifact through an approved destination. Publication requests require explicit approval and are audited; this does not grant filesystem or library access."),
+		HighRisk:    true,
 	},
 	"profile-link": {
 		Label:       L("Link profiles"),
@@ -175,4 +181,9 @@ type ActionSpec struct {
 	RequiredPermissions []string
 	InputFields         []ConfigFieldSpec
 	Confirmation        LocaleString
+	// Producer declares this action as a bounded asynchronous artifact
+	// producer. Nil keeps the action synchronous. Core owns staging, durable
+	// job execution and publication; this descriptor grants no access by
+	// itself.
+	Producer *ProducerSpec `json:",omitempty"`
 }

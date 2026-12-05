@@ -78,6 +78,47 @@ plugin Entity Kinds relate to it).
   endpoint + URL templates; `exif` is the lone local-file kind and runs in
   the scan pass instead of the network identification pipeline.
 
+### Declaring an asynchronous producer action
+
+An operator-initiated `ActionSpec` may set `Producer` when it transforms staged
+files into generated artifacts. The descriptor is deliberately narrow:
+
+- each `StagedInputSpec` names accepted canonical media types and a byte limit;
+- `ProviderRequirement` names a generic task class and hard CPU, memory,
+  scratch-disk, wall-time and GPU-posture ceilings;
+- each `GeneratedOutputSpec` names accepted canonical media types and a byte
+  limit; and
+- the action's risk is `high` and it requires the declared `plugin-job` and
+  `publish-artifact` permissions. Publication is high risk and separately
+  approved.
+
+At runtime Core supplies a `ProducerJob`. Its `StagedFile` values contain
+authenticated metadata and opaque, expiring read capabilities—not host paths,
+URLs, bytes, credentials or Library identifiers. Core also supplies a
+write-only capability confined to the job's private artifact-staging namespace,
+a non-secret job ID and publication-intent digest, a causation token, and a
+Core-owned binding digest. Destination publication bearer authority never
+leaves Core.
+That digest commits to the plugin/action/job, ordered source metadata,
+generation plan, admitted provider/runtime revision, destination and expiry. A
+worker returns a
+`ProducerResult` that echoes the exact job ID and digests and may contain only a
+`GeneratedArtifact` whose name, media type and byte length match the descriptor;
+the result binds its bytes by SHA-256 and records each code/model/voice/dataset
+component's digest and canonical SPDX license expression. Bounded attribution
+text and digest-bound notice/model-card/dataset-card references preserve
+distribution obligations. `ProducerCheckpoint` is versioned and opaque so a
+durable job can resume without Core interpreting plugin state; it echoes the
+same job binding, is sensitive and redacted from logs, and expires with the job
+and sources.
+
+These SDK types grant nothing by themselves. Core owns bounded staging,
+capability expiry, durable checkpoints, confinement, resource enforcement,
+digest verification, audit, atomic publication and cleanup. A host that has not
+implemented those seams keeps them unavailable even when a bundle declares the
+permissions. Producers remain manual actions until a later contract explicitly
+defines automation retry, idempotency, commitment and disable/uninstall rules.
+
 ## Configuring shelves and grids
 
 Declare up to 16 credit roles in `Bundle.CreditRoles`. Each role has a unique
