@@ -63,3 +63,16 @@ or delivery-reference data SHALL NOT participate in selection or the plan digest
 
 - **WHEN** otherwise equal release metadata names a different artifact digest
 - **THEN** the plan digest changes
+
+### Requirement: Hostile planning input has explicit bounds
+
+The planner SHALL bound candidate count, module count, candidates per module, requests,
+dependencies, platforms, extension slots, permissions, identifier length and backtracking steps.
+It SHALL reject a branch that exceeds the module bound without preventing a lower compatible
+release from resolving, and SHALL return no partial plan if the global search budget is exhausted.
+
+#### Scenario: Highest release expands beyond the graph bound
+
+- **WHEN** the highest compatible release would require more modules than the declared bound and a
+  lower compatible release has a bounded dependency graph
+- **THEN** the planner selects the lower release deterministically
