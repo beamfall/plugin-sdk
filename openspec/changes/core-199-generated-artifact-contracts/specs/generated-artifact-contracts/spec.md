@@ -6,9 +6,7 @@ An `ActionSpec` MAY declare one asynchronous `ProducerSpec`. A producer SHALL de
 plugin-owned lowercase-slug job kind, at least one and at most four distinctly named staged-file
 inputs, and at least one and at most four distinctly named artifact outputs. Every staged input
 SHALL declare a positive maximum byte length no greater than the SDK host ceiling and one to 16
-canonical media types. Bundle validation SHALL require `plugin-job` and `publish-artifact` in the
-action's required permissions and in the bundle's permission declarations, and SHALL require the
-action risk to be `high`.
+canonical media types.
 
 #### Scenario: Producer action is bounded
 
@@ -21,6 +19,16 @@ action risk to be `high`.
 - **WHEN** a staged input or generated output declares a name containing a path separator or a
   traversal component
 - **THEN** validation rejects the descriptor
+
+### Requirement: Producer actions are explicitly high risk
+
+Bundle validation SHALL require a producer action's risk to be `high` and require `plugin-job` and
+`publish-artifact` in both the action and bundle permission declarations.
+
+#### Scenario: Producer omits publication permission
+
+- **WHEN** a producer action does not require or declare `publish-artifact`
+- **THEN** bundle validation rejects the action
 
 ### Requirement: Staged files use opaque capabilities
 
@@ -41,25 +49,13 @@ digest; or a size outside the declared host ceiling.
   opaque capability
 - **THEN** validation accepts the value without interpreting the capability
 
-### Requirement: Producer jobs are resumable and causation-bound
+### Requirement: Producer jobs are bounded and causation-bound
 
 A `ProducerJob` SHALL have schema version 1, a non-secret Core-issued job ID, the declared
 plugin-owned job kind, one to four staged files, a write-only capability confined to the job's
 artifact-staging namespace, a non-secret publication-intent digest, a non-empty opaque causation
-token, and an optional
-`ProducerCheckpoint`. A checkpoint SHALL have schema version 1, a positive producer-owned format
-version, an authenticated job-binding digest, and a bounded opaque value. The Core-owned binding
-digest SHALL commit to at least the plugin, action, job identity, ordered staged-source metadata,
-generation plan, admitted provider/runtime revision, publication destination, and capability
-expiry. A result and every checkpoint SHALL carry the same digest; a mismatch SHALL fail closed.
-Validation SHALL reject duplicate input names, missing causation, missing staging authority,
-unknown schema versions, or an invalid checkpoint. Destination publication bearer authority SHALL
-remain inside Core and SHALL NOT be serialized to or echoed by a worker.
-
-Checkpoints SHALL be treated as sensitive worker-controlled data: they are redacted from formatting
-and logs, expire with the job and staged sources, and are excluded from plaintext backup/diagnostic
-artifacts (or encrypted under the same policy as the staged source). A host SHALL NOT trust a worker
-to avoid copying source content into a checkpoint.
+token, and an optional `ProducerCheckpoint`. Validation SHALL reject duplicate input names, missing
+causation, missing staging authority, unknown schema versions, or an invalid checkpoint.
 
 #### Scenario: Interrupted producer resumes
 
@@ -71,6 +67,30 @@ to avoid copying source content into a checkpoint.
 
 - **WHEN** a producer job has no causation token
 - **THEN** validation rejects it before work begins
+
+### Requirement: Producer jobs bind resumable state to one intent
+
+A checkpoint SHALL carry schema version 1, a positive producer-owned format version, a bounded
+opaque value, and the job's authenticated binding digest. The Core-owned digest SHALL commit to the
+plugin, action, job, ordered source metadata, plan, provider/runtime revision, destination, and
+capability expiry. Results and checkpoints with a different digest SHALL fail closed. Publication
+bearer authority SHALL remain inside Core and SHALL NOT be serialized to a worker.
+
+#### Scenario: Checkpoint belongs to a different job
+
+- **WHEN** a checkpoint's binding digest differs from its producer job
+- **THEN** validation rejects the checkpoint
+
+### Requirement: Producer checkpoints are sensitive
+
+Checkpoints SHALL redact from formatting and logs, expire with their job and staged sources, and be
+excluded from plaintext backups and diagnostics or encrypted under the staged-source policy. A host
+SHALL treat checkpoint text as worker-controlled source-derived data.
+
+#### Scenario: Checkpoint is logged
+
+- **WHEN** a checkpoint is formatted or passed to structured logging
+- **THEN** its opaque value is not disclosed
 
 ### Requirement: Resource and provider requirements are explicit
 
@@ -87,29 +107,35 @@ network, device, shell, credential, filesystem, or model access.
 ### Requirement: Generated artifacts bind bytes and provenance
 
 A `GeneratedArtifact` SHALL carry the Core-issued job ID, declared output name, a non-secret object
-name inside the job's private staging namespace, bounded display filename, canonical media type,
-exact positive byte length, lower-case SHA-256 digest, and one to
-32 provenance components. Each component SHALL identify a lowercase-slug role, component name,
-version, lower-case SHA-256 digest, and SPDX license expression. Validation SHALL reject malformed,
-non-canonical, reserved, duplicate, missing, or over-limit fields without echoing capabilities.
-The SDK SHALL use the same bounded canonical SPDX grammar used by catalog legal provenance rather
-than a second permissive interpretation.
+ID inside the job's private staging namespace, bounded display filename, canonical media type,
+exact positive byte length, lower-case SHA-256 digest, and one to 32 provenance components.
+Validation SHALL reject malformed, duplicate, missing, or over-limit fields without echoing
+capabilities.
 
-Each provenance component MAY also carry bounded attribution text and up to 16 notice references
-(safe display filename plus SHA-256). Core SHALL own the referenced license, model-card,
-dataset-card, NOTICE, or attribution bytes in a provenance record keyed by component digest, so
-attribution obligations are not lost when generated media is published.
+#### Scenario: Artifact bytes differ from the declaration
+
+- **WHEN** Core reads a staged artifact and the bytes do not match its exact size or digest
+- **THEN** Core rejects publication
+
+### Requirement: Artifact provenance preserves legal obligations
+
+Each provenance component SHALL carry a lowercase-slug role, name, version, SHA-256 digest, and
+canonical SPDX expression. The SDK SHALL share the bounded SPDX grammar used by catalog legal
+provenance. A component MAY carry bounded attribution and up to 16 notice filename/digest pairs.
+Core SHALL retain the referenced license, model-card, dataset-card, NOTICE, or attribution bytes in
+a provenance record keyed by component digest.
+
+#### Scenario: Provenance uses an ambiguous license assertion
+
+- **WHEN** a component declares `NONE`, `NOASSERTION`, a malformed expression, or non-canonical SPDX
+- **THEN** validation rejects the artifact
+
+### Requirement: Producer results bind artifacts to one job
 
 A `ProducerResult` SHALL carry schema version 1, the exact Core-issued job ID, publication-intent
 digest and job-binding digest, plus one to four distinct generated artifacts carrying that same job
 ID. Validation SHALL reject a result bound to a different job, intent or binding before Core reads
 or publishes any artifact.
-
-#### Scenario: Artifact bytes differ from the declaration
-
-- **WHEN** Core reads an artifact capability and the bytes do not match its exact size or digest
-- **THEN** Core rejects publication (host enforcement; the SDK preserves the authenticated
-  declaration)
 
 #### Scenario: Result names a different publication intent
 

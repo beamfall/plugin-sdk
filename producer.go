@@ -166,18 +166,18 @@ type ProvenanceNotice struct {
 	SHA256   string `json:"sha256"`
 }
 
-// GeneratedArtifact is a completed producer output. StagingObject is a
+// GeneratedArtifact is a completed producer output. StagingObjectID is a
 // non-secret name inside the job's private Core-owned staging namespace. It is
 // not a path, URL or capability and conveys no read or publication authority.
 type GeneratedArtifact struct {
-	JobID         string               `json:"jobId"`
-	Name          string               `json:"name"`
-	StagingObject string               `json:"stagingObject"`
-	Filename      string               `json:"filename"`
-	MediaType     string               `json:"mediaType"`
-	SizeBytes     int64                `json:"sizeBytes"`
-	SHA256        string               `json:"sha256"`
-	Provenance    []ArtifactProvenance `json:"provenance"`
+	JobID           string               `json:"jobId"`
+	Name            string               `json:"name"`
+	StagingObjectID string               `json:"stagingObjectId"`
+	Filename        string               `json:"filename"`
+	MediaType       string               `json:"mediaType"`
+	SizeBytes       int64                `json:"sizeBytes"`
+	SHA256          string               `json:"sha256"`
+	Provenance      []ArtifactProvenance `json:"provenance"`
 }
 
 // ProducerResult binds completed artifacts back to the exact non-secret
@@ -417,7 +417,7 @@ func (j ProducerJob) Validate() error {
 // echoing its capability.
 func (a GeneratedArtifact) Validate() error {
 	if !validOpaqueID(a.JobID, MaxProducerJobIDBytes) || !validProducerName(a.Name) ||
-		!validOpaqueID(a.StagingObject, MaxStagingObjectBytes) ||
+		!validOpaqueID(a.StagingObjectID, MaxStagingObjectBytes) ||
 		!validDisplayFilename(a.Filename) || !validCanonicalMediaType(a.MediaType) ||
 		a.SizeBytes <= 0 || a.SizeBytes > MaxArtifactBytes || !sha256Pattern.MatchString(a.SHA256) ||
 		len(a.Provenance) == 0 || len(a.Provenance) > MaxProvenanceComponents {

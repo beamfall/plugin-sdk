@@ -12,7 +12,7 @@
 ## 3. Verification
 
 - [x] 3.1 Add boundary, adversarial and JSON wire tests.
-- [ ] 3.2 Regenerate reference documentation and language-model indexes.
-- [ ] 3.3 Run `openspec validate --all --strict`.
+- [x] 3.2 Regenerate reference documentation and language-model indexes.
+- [x] 3.3 Run `openspec validate --all --strict`.
 - [ ] 3.4 Run `script/gate.sh`.
 - [ ] 3.5 Archive this change after landing.

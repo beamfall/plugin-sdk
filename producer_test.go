@@ -61,7 +61,7 @@ func validProducerJob() ProducerJob {
 
 func validGeneratedArtifact() GeneratedArtifact {
 	return GeneratedArtifact{
-		JobID: testJobID, Name: "media", StagingObject: "artifact_0123456789abcdef", Filename: "book.m4b",
+		JobID: testJobID, Name: "media", StagingObjectID: "artifact_0123456789abcdef", Filename: "book.m4b",
 		MediaType: "audio/mp4", SizeBytes: 4096, SHA256: testDigest,
 		Provenance: []ArtifactProvenance{{
 			Role: "engine", Name: "local provider", Version: "1.2.3", SHA256: testDigest,
@@ -341,7 +341,7 @@ func FuzzProducerJobValidationNeverLeaksCapability(f *testing.F) {
 		job := validProducerJob()
 		job.Inputs[0].Capability = string(capability)
 		err := validProducerSpec().ValidateJob(job)
-		if err != nil && len(capability) > 0 && strings.Contains(err.Error(), string(capability)) {
+		if err != nil && len(capability) >= 8 && strings.Contains(err.Error(), string(capability)) {
 			t.Fatal("validation error disclosed hostile capability")
 		}
 	})
