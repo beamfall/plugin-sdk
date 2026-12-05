@@ -11,9 +11,15 @@
 
 - [ ] 2.1 Review template and result-shape ownership with Core, Apple, Android, web, TV, Manager,
   and plugin maintainers; record the binding ADR/API decision before exporting Go types.
-- [ ] 2.2 Add optional `SurfaceSpec` declarations and strict bounded validation without changing
+- [ ] 2.2 Land a security-reviewed CORE-205 runtime-adapter and launch/input-grant ADR covering
+  isolation, resource ceilings, origin/device/audience/channel binding, replay, concurrency,
+  reconnect, and revocation. Interactive implementation remains blocked until it is accepted.
+- [ ] 2.3 Design `SurfaceActionBinding` target/session/phase/idempotency/result/revision semantics,
+  host confirmation/icon precedence, and the secret-ref field contract; do not infer them from
+  current `ActionSpec` or `ConfigFieldSpec`.
+- [ ] 2.4 Add optional `SurfaceSpec` declarations and strict bounded validation without changing
   current Layout/Section JSON; add legacy JSON and hostile-input/fuzz fixtures.
-- [ ] 2.3 Publish the canonical machine-readable registry and generated SDK reference.
+- [ ] 2.5 Publish the canonical machine-readable registry and generated SDK reference.
 
 ## 3. Follow-on host and clients
 
@@ -25,6 +31,6 @@
 
 ## 4. Verification
 
-- [ ] 4.1 Run strict OpenSpec validation when the shared validation lane is free.
+- [x] 4.1 Run the repository-local strict OpenSpec validator for this documentation-only change.
 - [ ] 4.2 Run SDK static/unit/fuzz and downstream conformance gates only after implementation exists
   and the validation lane is explicitly available.

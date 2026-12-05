@@ -18,8 +18,9 @@ and plugins only bind bounded data and host actions.
 - Define safe operator/profile overrides and one-level child-module composition consistent with
   CORE-202's permission and resource ceilings.
 - Define mandatory security, accessibility, performance, and cross-client conformance fixtures.
-- Preserve the current `LayoutSpec`, `SectionSpec`, `SourceSpec`, and `ActionSpec` JSON and behavior
-  exactly; template declarations are a future additive SDK field and require explicit negotiation.
+- Preserve the current `LayoutSpec`, `SectionSpec`, `SourceSpec`, and `ActionSpec` wire meaning;
+  template declarations are a future additive SDK field and require explicit negotiation. This
+  does not freeze renderer defects or prevent corrections required by existing conformance rules.
 
 ## Impact
 
