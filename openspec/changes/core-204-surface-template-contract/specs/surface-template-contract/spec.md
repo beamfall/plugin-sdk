@@ -164,6 +164,16 @@ legacy vocabulary into template bindings.
 - **WHEN** an entity-detail fallback names an archetype absent from the delivered manifest
 - **THEN** resolution remains on `host-state` or another valid fallback
 
+### Requirement: Legacy detail fallback awaits resolved renderer delivery
+
+Until the manifest additively delivers legacy detail role/archetype/entity-kind and Core's resolved
+renderer choice, entity-detail legacy fallback SHALL remain unavailable/`host-state`.
+
+#### Scenario: Old manifest omits resolved detail renderer
+
+- **WHEN** a client negotiates an entity-detail fallback against that manifest
+- **THEN** it stays on `host-state` rather than inferring a renderer
+
 ### Requirement: Surface actions add required invocation context
 
 `SurfaceActionBinding` SHALL reference `ActionSpec` and add typed target, session phase, idempotency,
@@ -374,9 +384,9 @@ and quality, preserve input/no-buffer safety, and SHALL NOT claim the 1% latency
 
 ### Requirement: Advanced controller features are optional and safe
 
-Haptics SHALL be capability-gated, bounded, and stopped on release/revoke. Gyro SHALL require enable,
-calibration, rate bounds, and neutral fallback. Remapping SHALL preserve secure release and required
-accessible actions, with spoken labels/state and non-motion alternatives.
+Haptics SHALL use amplitude 0..1, <=2 seconds/effect, <=20 commands/second, and <=10 active seconds
+per rolling minute, and stop on release/revoke. Gyro SHALL be <=250 samples/second, <=+/-2000
+degrees/second and <=+/-16 g. Remapping SHALL preserve secure release and accessible actions.
 
 #### Scenario: User remaps secure release
 
@@ -385,9 +395,10 @@ accessible actions, with spoken labels/state and non-motion alternatives.
 
 ### Requirement: Interactive capabilities negotiate independently
 
-Clients SHALL separately advertise real-time transport, codec, controller, haptic, save-state,
-telemetry, controller-count, and latency capabilities. Fallback MAY reduce quality/features or offer
-local launch. Missing input semantics SHALL NOT be guessed or treated as media playback.
+Clients SHALL separately advertise transport, codec, controller, haptic, gyro/motion, save-state,
+telemetry, controller-count, and latency capabilities. Missing gyro/motion SHALL select a declared
+neutral/non-motion mapping or honest unsupported/local fallback, never synthetic motion. Other
+missing input semantics SHALL NOT be guessed or treated as playback.
 
 #### Scenario: TV and mobile share a build
 
@@ -516,6 +527,38 @@ MiB decoded artwork, evicting by deterministic LRU within Reveal scope.
 - **WHEN** many results share the selected sort value
 - **THEN** canonical-ID tie-break produces stable, duplicate-free forward and reverse paging
 
+### Requirement: Slot hydration concurrency is tiered and independent
+
+Active slot hydration SHALL be <=2 constrained, <=4 standard, and <=8 high tier per surface.
+Only visible/soon-visible slots consume capacity. Slots SHALL hydrate independently; one failure
+SHALL NOT block siblings. Inactive surfaces have zero slots.
+
+#### Scenario: One of four standard-tier slots fails
+
+- **WHEN** a visible slot returns an error
+- **THEN** its siblings continue within the four-slot limit and expose their own states
+
+### Requirement: Artwork loading has separate numeric budgets
+
+Artwork request concurrency SHALL be 2/4/8 for constrained/standard/high tiers. Max response/total
+in-flight bytes SHALL be 2/4, 4/8, and 8/16 MiB; max derivative long edge 320/640/1280 px; decoded
+working set 32/64/64 MiB. Initial templates SHALL NOT request `original`.
+
+#### Scenario: Standard-tier artwork exceeds response limit
+
+- **WHEN** an artwork response exceeds 4 MiB
+- **THEN** the host cancels it without decoding and renders the declared fallback
+
+### Requirement: Superseded loads cancel before decode or cache
+
+Source and artwork loads made hidden, off-screen, superseded, relocked, or unmounted SHALL cancel
+within 100 ms. Bytes arriving after cancellation SHALL NOT be decoded, cached, or surfaced.
+
+#### Scenario: Relock races an artwork response
+
+- **WHEN** restricted artwork bytes arrive after relock cancellation
+- **THEN** decoded working set/cache remain unchanged and no identifying pixels render
+
 ### Requirement: Inactive surfaces have zero continuing cost
 
 Within 100 ms after cancellation settles, an unmounted, hidden, unsupported, inactive, or replaced
@@ -540,9 +583,9 @@ plugin-owned cache entries.
 
 ### Requirement: Accessibility gates are measurable
 
-Applicable fixtures SHALL report zero serious/critical semantic violations, reach every focusable
-node once in declared order, and emit at most one equivalent live announcement per transition.
-Templates SHALL retain WCAG 2.2 AA, reflow, contrast, reduced-motion, input, and error semantics.
+Applicable automated fixtures SHALL fail on every WCAG 2.2 AA violation, not only severity-ranked
+findings. Within each bounded materialized fixture window, every focusable node SHALL be reached once
+in stable logical order, with at most one equivalent live announcement per transition.
 
 #### Scenario: State changes once
 

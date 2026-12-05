@@ -53,6 +53,8 @@ actions are intersected, so fallback cannot escalate. The host negotiates a lega
 kinds, sources, delivered role/archetype,
 artwork, filters, sorts, and playback affordances before selecting it. This makes fallback
 deterministic and prevents translation between schemas or escalation through a simpler surface.
+Until the negotiated manifest additively delivers legacy detail role/archetype/entity-kind plus
+Core's resolved renderer choice, an entity-detail legacy fallback remains unavailable/`host-state`.
 
 The initial placement registry is exact; `order` is a bounded signed integer and ties use
 `(pluginID, surfaceID)`:
@@ -237,9 +239,11 @@ hardware and <=25 ms on advertised fallback. Adaptation reduces bitrate, then re
 optional effects, then frame rate. Failure to sustain 540p30 for five seconds pauses the session in
 an honest degraded state instead of accumulating media.
 
-The standard profile supports at least four simultaneous physical controllers. Haptics require a separate
-capability, bounded intensity/duration/rate, and stop on release/revoke. Gyro requires explicit
-enablement, calibration, rate bounds, and neutral fallback. Remapping uses host-known controls,
+The standard profile supports at least four simultaneous physical controllers. Haptics require a
+separate capability: normalized amplitude 0..1, <=2 seconds per effect, <=20 commands/second, and
+<=10 seconds active duty per rolling 60 seconds; they stop on release/revoke. Gyro/motion requires
+independent enablement and calibration, <=250 samples/second, angular range <=+/-2000 degrees/second,
+acceleration <=+/-16 g, and neutral fallback. Remapping uses host-known controls,
 cannot remove secure release or accessible actions, exposes spoken labels/state, and works without
 gesture, motion, color, or haptics.
 
@@ -328,8 +332,8 @@ retain the 24-section maximum and shelf/grid virtualization rules. The registry-
 - an unmounted, hidden, unsupported, inactive, or fallback-replaced surface has zero polling,
   hydration, animation-frame callbacks, media decode, and plugin work after cancellation settles
   (within 100 ms), and retains no surface-owned item/artwork payloads;
-- automated accessibility fixtures contain zero serious/critical semantic violations, every
-  focusable node is reachable once in declared order, and a state transition emits at most one
+- automated accessibility fixtures contain zero WCAG 2.2 AA violations; every focusable node in
+  each bounded materialized fixture window is reachable once in stable logical order, and a state transition emits at most one
   equivalent live-region announcement; targets are >=44 pt Apple, >=44 CSS px web and >=48 dp
   Android, and pass web 200% zoom, Apple maximum Dynamic Type and Android font scale 2.0.
 
@@ -337,6 +341,19 @@ An installed but inactive/disabled plugin contributes inventory metadata only: z
 source/route registration, hydration, asset load, timer, hook/callback, worker, and plugin cache.
 Virtual lists expose stable position/total semantics through platform accessibility APIs; spacers,
 sentinels, and recycled placeholders are never focusable.
+
+Hydration and artwork have independent tier budgets:
+
+| Device tier | Active slot hydrations | Artwork requests | Max artwork response / total in flight | Max derivative long edge | Decoded-image working set |
+|---|---:|---:|---:|---:|---:|
+| constrained | 2 | 2 | 2 MiB / 4 MiB | 320 px | 32 MiB |
+| standard | 4 | 4 | 4 MiB / 8 MiB | 640 px | 64 MiB |
+| high | 8 | 8 | 8 MiB / 16 MiB | 1280 px | 64 MiB |
+
+Only visible/soon-visible slots consume the tier limit; sibling slots hydrate independently and a
+failure does not block them. Superseded, hidden, off-screen, relocked, or unmounted source/artwork
+loads cancel within 100 ms. Bytes arriving afterward are not decoded or cached. Initial templates
+never request `original`; a later explicit full-screen/zoom contract needs its own budget.
 
 The numeric gates are evaluated on versioned fixture hardware/network profiles stored with the
 registry. A profile change is reviewed like a contract change and results record both threshold and

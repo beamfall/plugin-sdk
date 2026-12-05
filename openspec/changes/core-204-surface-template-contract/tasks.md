@@ -18,9 +18,11 @@
 - [ ] 2.3 Design `SurfaceActionBinding` target/session/phase/idempotency/result/revision semantics,
   host confirmation/icon precedence, and the secret-ref field contract; do not infer them from
   current `ActionSpec` or `ConfigFieldSpec`.
-- [ ] 2.4 Add optional `SurfaceSpec` declarations and strict bounded validation without changing
+- [ ] 2.4 Additively deliver legacy detail role/archetype/entity-kind and Core's resolved renderer
+  choice in the negotiated manifest. Until shipped, detail fallback stays unavailable/`host-state`.
+- [ ] 2.5 Add optional `SurfaceSpec` declarations and strict bounded validation without changing
   current Layout/Section JSON; add legacy JSON and hostile-input/fuzz fixtures.
-- [ ] 2.5 Publish the canonical machine-readable registry and generated SDK reference.
+- [ ] 2.6 Publish the canonical machine-readable registry and generated SDK reference.
 
 ## 3. Follow-on host and clients
 
