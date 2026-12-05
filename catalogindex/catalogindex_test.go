@@ -502,6 +502,37 @@ func TestIndexShapeFailsClosed(t *testing.T) {
 	}
 }
 
+func TestCatalogVersionSemver(t *testing.T) {
+	cases := []struct {
+		name                    string
+		version, floor, ceiling string
+		valid                   bool
+	}{
+		{"build metadata", "1.4.2+build-5", "1.0.0+build-2", "1.0.0+another-1", true},
+		{"prerelease below release", "1.4.2-rc.1", "1.0.0-rc.1", "1.0.0", true},
+		{"release above prerelease", "1.4.2", "1.0.0", "1.0.0-rc.1", false},
+		{"numeric prereleases", "1.4.2", "1.0.0-rc.10", "1.0.0-rc.9", false},
+		{"invalid prerelease identifier", "1.4.2-rc.01", "", "", false},
+		{"empty prerelease identifier", "1.4.2-rc..1", "", "", false},
+		{"empty build identifier", "1.4.2-rc.1+build.", "", "", false},
+		{"large release components", "99999999999999999999.0.0", "", "", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := buildDoc(t, fixtureOpts{entry: func(e *Entry) {
+				e.Version, e.SDKFloor, e.SDKCeiling = tc.version, tc.floor, tc.ceiling
+			}})
+			_, err := ParseAndVerify(raw, fixtureRoots(), 0)
+			if tc.valid && err != nil {
+				t.Fatalf("valid catalog version refused: %v", err)
+			}
+			if !tc.valid && !errors.Is(err, ErrInvalid) {
+				t.Fatalf("ParseAndVerify error = %v, want %v", err, ErrInvalid)
+			}
+		})
+	}
+}
+
 func TestUnknownSchemaAndUnknownKeyFailClosed(t *testing.T) {
 	raw := buildDoc(t, fixtureOpts{})
 	if _, err := ParseAndVerify(raw, nil, 0); !errors.Is(err, ErrUnknownKey) {

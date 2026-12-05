@@ -39,6 +39,33 @@ Import-category vocabulary: the fixed set of data categories a foreign item can 
 
 ```go
 const (
+	ProducerSchemaVersion     = 1
+	MaxProducerInputs         = 4
+	MaxProducerOutputs        = 4
+	MaxProducerMediaTypes     = 16
+	MaxProducerMediaTypeBytes = 255
+	MaxProducerNameBytes      = 64
+	MaxStagedFileBytes        = int64(64 << 30)
+	MaxArtifactBytes          = int64(64 << 30)
+	MaxOpaqueCapabilityBytes  = 4096
+	MaxProducerJobIDBytes     = 128
+	MaxStagingObjectBytes     = 256
+	MaxCheckpointBytes        = 256 << 10
+	MaxDisplayFilenameBytes   = 255
+	MaxProvenanceComponents   = 32
+	MaxProvenanceNotices      = 16
+	MaxAttributionBytes       = 4096
+	MaxProviderCPUUnits       = 256
+	MaxProviderMemoryBytes    = int64(1 << 40)
+	MaxProviderScratchBytes   = int64(8 << 40)
+	MaxProviderWallSeconds    = int64(7 * 24 * 60 * 60)
+)
+```
+
+Host ceilings for generic asynchronous producer declarations and values. Core may impose lower limits per server, plugin, action, input or provider.
+
+```go
+const (
 	// DocumentKindChapters is a JSON chapters document; the host turns its
 	// chapters into the Media item's chapter Markers.
 	DocumentKindChapters = "chapters"
@@ -132,6 +159,19 @@ var (
 	ErrInvalidImportCheckpoint = errors.New("sdk: invalid import checkpoint")
 	// ErrInvalidImportPage reports a StreamingSource contract violation.
 	ErrInvalidImportPage = errors.New("sdk: invalid import page")
+)
+```
+
+```go
+var (
+	// ErrInvalidProducerSpec rejects an unbounded or malformed declaration.
+	ErrInvalidProducerSpec = errors.New("sdk: invalid producer spec")
+	// ErrInvalidStagedFile rejects unsafe or unauthenticated staged metadata.
+	ErrInvalidStagedFile = errors.New("sdk: invalid staged file")
+	// ErrInvalidProducerJob rejects an invocation that cannot be resumed or authorized safely.
+	ErrInvalidProducerJob = errors.New("sdk: invalid producer job")
+	// ErrInvalidGeneratedArtifact rejects output metadata that is not bound to validated bytes and provenance.
+	ErrInvalidGeneratedArtifact = errors.New("sdk: invalid generated artifact")
 )
 ```
 
@@ -255,6 +295,14 @@ func FilterableSourceKinds() []string
 ```
 
 FilterableSourceKinds returns the Source kinds that accept FieldFilters: the whole-catalog feeds, where "the items whose field equals this value" is a meaningful narrowing of an otherwise unscoped list.
+
+## func GPUPostures
+
+```go
+func GPUPostures() []string
+```
+
+GPUPostures returns the closed ResourceSpec GPU vocabulary.
 
 ## func GridProgressFilters
 
@@ -638,10 +686,39 @@ type ActionSpec struct {
 	RequiredPermissions []string
 	InputFields         []ConfigFieldSpec
 	Confirmation        LocaleString
+	// Producer declares this action as a bounded asynchronous artifact
+	// producer. Nil keeps the action synchronous. Core owns staging, durable
+	// job execution and publication; this descriptor grants no access by
+	// itself.
+	Producer *ProducerSpec `json:",omitempty"`
 }
 ```
 
 ActionSpec is one server-performed Plugin Action Descriptor.
+
+## type ArtifactProvenance
+
+```go
+type ArtifactProvenance struct {
+	Role              string             `json:"role"`
+	Name              string             `json:"name"`
+	Version           string             `json:"version"`
+	SHA256            string             `json:"sha256"`
+	LicenseExpression string             `json:"licenseExpression"`
+	Attribution       string             `json:"attribution,omitempty"`
+	Notices           []ProvenanceNotice `json:"notices,omitempty"`
+}
+```
+
+ArtifactProvenance binds one component involved in generating an artifact. Components include code, model, voice, dataset or converter artifacts; Role is plugin-owned shape data rather than a closed SDK vocabulary.
+
+### func (ArtifactProvenance) Validate
+
+```go
+func (p ArtifactProvenance) Validate() error
+```
+
+Validate checks one provenance component.
 
 ## type Attribution
 
@@ -1471,6 +1548,67 @@ type ForeignItem struct {
 
 ForeignItem is one record a source parser yields: a single item from the predecessor server with its mapped behavioral state. It is keyed for matching by Path (the absolute file path the source recorded). The handler runs the match chain on Path to find the core Media, then applies whichever state fields the run's categories admit. Fields outside the run's selected categories are ignored even when the parser populates them.
 
+## type GeneratedArtifact
+
+```go
+type GeneratedArtifact struct {
+	JobID           string               `json:"jobId"`
+	Name            string               `json:"name"`
+	StagingObjectID string               `json:"stagingObjectId"`
+	Filename        string               `json:"filename"`
+	MediaType       string               `json:"mediaType"`
+	SizeBytes       int64                `json:"sizeBytes"`
+	SHA256          string               `json:"sha256"`
+	Provenance      []ArtifactProvenance `json:"provenance"`
+}
+```
+
+GeneratedArtifact is a completed producer output. StagingObjectID is a non-secret name inside the job's private Core-owned staging namespace. It is not a path, URL or capability and conveys no read or publication authority.
+
+### func (GeneratedArtifact) GoString
+
+```go
+func (GeneratedArtifact) GoString() string
+```
+
+GoString redacts an artifact read capability under %#v.
+
+### func (GeneratedArtifact) LogValue
+
+```go
+func (GeneratedArtifact) LogValue() slog.Value
+```
+
+LogValue redacts an artifact read capability under slog.
+
+### func (GeneratedArtifact) String
+
+```go
+func (GeneratedArtifact) String() string
+```
+
+String redacts an artifact read capability under fmt.
+
+### func (GeneratedArtifact) Validate
+
+```go
+func (a GeneratedArtifact) Validate() error
+```
+
+Validate checks a generated-artifact declaration without interpreting or echoing its capability.
+
+## type GeneratedOutputSpec
+
+```go
+type GeneratedOutputSpec struct {
+	Name       string
+	MaxBytes   int64
+	MediaTypes []string
+}
+```
+
+GeneratedOutputSpec declares one named output and the exact media types a worker may return for it.
+
 ## type ID
 
 ```go
@@ -2113,6 +2251,219 @@ type PermissionSpec struct {
 
 PermissionSpec declares one permission a plugin requests or needs for an action. Label and Description must equal PermissionPolicyFor(Kind); Context is the plugin's optional additive explanation. HighRisk cannot be lower than the host-owned classification.
 
+## type ProducerCheckpoint
+
+```go
+type ProducerCheckpoint struct {
+	SchemaVersion uint   `json:"schemaVersion"`
+	FormatVersion uint   `json:"formatVersion"`
+	BindingSHA256 string `json:"bindingSha256"`
+	Value         string `json:"value"`
+}
+```
+
+ProducerCheckpoint is a bounded producer-owned resume value. Core persists it atomically but does not interpret Value.
+
+### func (ProducerCheckpoint) GoString
+
+```go
+func (ProducerCheckpoint) GoString() string
+```
+
+GoString redacts the worker-controlled checkpoint under %#v.
+
+### func (ProducerCheckpoint) LogValue
+
+```go
+func (ProducerCheckpoint) LogValue() slog.Value
+```
+
+LogValue redacts the worker-controlled checkpoint under slog.
+
+### func (ProducerCheckpoint) String
+
+```go
+func (ProducerCheckpoint) String() string
+```
+
+String redacts the worker-controlled checkpoint under fmt.
+
+### func (ProducerCheckpoint) Validate
+
+```go
+func (c ProducerCheckpoint) Validate() error
+```
+
+Validate checks a checkpoint while leaving its value opaque.
+
+## type ProducerJob
+
+```go
+type ProducerJob struct {
+	SchemaVersion             uint         `json:"schemaVersion"`
+	JobID                     string       `json:"jobId"`
+	Kind                      string       `json:"kind"`
+	Inputs                    []StagedFile `json:"inputs"`
+	ArtifactStagingCapability string       `json:"artifactStagingCapability"`
+	PublicationIntentSHA256   string       `json:"publicationIntentSha256"`
+	CausationToken            string       `json:"causationToken"`
+	// BindingSHA256 authenticates a Core-owned canonical job statement. Core
+	// MUST bind at least the plugin, action, job identity, ordered staged input
+	// metadata, generation plan, admitted provider/runtime revision,
+	// publication destination and capability expiry. It is not worker-chosen.
+	BindingSHA256 string              `json:"bindingSha256"`
+	Checkpoint    *ProducerCheckpoint `json:"checkpoint,omitempty"`
+}
+```
+
+ProducerJob is one capability-scoped invocation. PublicationIntentSHA256 is a non-secret digest of the Core-owned publication intent; Core never gives a worker the destination's bearer authority. ArtifactStagingCapability is a separate write-only capability confined to this job's private staging namespace. CausationToken binds every resulting mutation to Core's loop-containment chain.
+
+### func (ProducerJob) GoString
+
+```go
+func (ProducerJob) GoString() string
+```
+
+GoString redacts job capabilities, causation and checkpoint under %#v.
+
+### func (ProducerJob) LogValue
+
+```go
+func (ProducerJob) LogValue() slog.Value
+```
+
+LogValue redacts job capabilities, causation and checkpoint under slog.
+
+### func (ProducerJob) String
+
+```go
+func (ProducerJob) String() string
+```
+
+String redacts job capabilities, causation and checkpoint under fmt.
+
+### func (ProducerJob) Validate
+
+```go
+func (j ProducerJob) Validate() error
+```
+
+Validate checks one producer invocation without interpreting capabilities, causation or checkpoint values.
+
+## type ProducerResult
+
+```go
+type ProducerResult struct {
+	SchemaVersion           uint                `json:"schemaVersion"`
+	JobID                   string              `json:"jobId"`
+	PublicationIntentSHA256 string              `json:"publicationIntentSha256"`
+	BindingSHA256           string              `json:"bindingSha256"`
+	Artifacts               []GeneratedArtifact `json:"artifacts"`
+}
+```
+
+ProducerResult binds completed artifacts back to the exact non-secret publication intent Core selected for their job. Publication authority stays server-side and is never sent to or echoed by a worker.
+
+### func (ProducerResult) GoString
+
+```go
+func (ProducerResult) GoString() string
+```
+
+GoString redacts result capabilities and nested artifacts under %#v.
+
+### func (ProducerResult) LogValue
+
+```go
+func (ProducerResult) LogValue() slog.Value
+```
+
+LogValue redacts result capabilities and nested artifacts under slog.
+
+### func (ProducerResult) String
+
+```go
+func (ProducerResult) String() string
+```
+
+String redacts result capabilities and nested artifacts under fmt.
+
+## type ProducerSpec
+
+```go
+type ProducerSpec struct {
+	SchemaVersion uint
+	JobKind       string
+	Inputs        []StagedInputSpec
+	Provider      ProviderRequirement
+	Outputs       []GeneratedOutputSpec
+}
+```
+
+ProducerSpec declares the bounded asynchronous producer behind an action. It is pure metadata; a host must separately implement and authorize every staging, job and publication capability.
+
+### func (ProducerSpec) Validate
+
+```go
+func (s ProducerSpec) Validate() error
+```
+
+Validate checks the complete producer declaration independently of a Bundle. Bundle validation additionally checks action permissions.
+
+### func (ProducerSpec) ValidateArtifact
+
+```go
+func (s ProducerSpec) ValidateArtifact(artifact GeneratedArtifact) error
+```
+
+ValidateArtifact checks a completed artifact against one declared output.
+
+### func (ProducerSpec) ValidateJob
+
+```go
+func (s ProducerSpec) ValidateJob(job ProducerJob) error
+```
+
+ValidateJob checks an invocation against this declaration. It rejects unknown inputs and enforces each input's declared media type and byte limit.
+
+### func (ProducerSpec) ValidateResult
+
+```go
+func (s ProducerSpec) ValidateResult(job ProducerJob, result ProducerResult) error
+```
+
+ValidateResult binds completed artifacts to their job and non-secret publication intent, then checks each against one distinct declared output.
+
+## type ProvenanceNotice
+
+```go
+type ProvenanceNotice struct {
+	Filename string `json:"filename"`
+	SHA256   string `json:"sha256"`
+}
+```
+
+ProvenanceNotice binds a license, model-card, dataset-card, NOTICE or other attribution artifact by a safe display filename and exact digest. Core owns the corresponding bytes in its provenance record keyed by component digest.
+
+## type ProviderRequirement
+
+```go
+type ProviderRequirement struct {
+	TaskClass string
+	Resources ResourceSpec
+}
+```
+
+ProviderRequirement declares the task-shaped provider and maximum resources a producer job may consume. It conveys no model, device, network, shell, credential or filesystem authority.
+
+### func (ProviderRequirement) Validate
+
+```go
+func (r ProviderRequirement) Validate() error
+```
+
+Validate checks a provider requirement and its bounded resource envelope.
+
 ## type Rating
 
 ```go
@@ -2186,6 +2537,28 @@ type RelationSpec struct {
 ```
 
 RelationSpec is a declared relation between kinds. Cast/credit-style links are relations with attributes, never entities. ToKind names a declared kind or MediaKindName.
+
+## type ResourceSpec
+
+```go
+type ResourceSpec struct {
+	CPUUnits        int
+	MemoryBytes     int64
+	ScratchBytes    int64
+	WallTimeSeconds int64
+	GPU             string
+}
+```
+
+ResourceSpec is a producer's maximum resource envelope. CPUUnits is the maximum logical CPU concurrency, while memory, scratch and wall time are hard ceilings. GPU is one of GPUPostures.
+
+### func (ResourceSpec) Validate
+
+```go
+func (r ResourceSpec) Validate() error
+```
+
+Validate checks that every resource ceiling is explicit and host-bounded.
 
 ## type ScheduleSlot
 
@@ -2718,6 +3091,66 @@ type SourceSpec struct {
 ```
 
 SourceSpec is the canonical declarative Source reference.
+
+## type StagedFile
+
+```go
+type StagedFile struct {
+	Name       string `json:"name"`
+	Capability string `json:"capability"`
+	Filename   string `json:"filename"`
+	MediaType  string `json:"mediaType"`
+	SizeBytes  int64  `json:"sizeBytes"`
+	SHA256     string `json:"sha256"`
+}
+```
+
+StagedFile is the authenticated metadata Core supplies for one staged input. Capability is opaque and expiring. Filename is display metadata only and is never a host path.
+
+### func (StagedFile) GoString
+
+```go
+func (StagedFile) GoString() string
+```
+
+GoString redacts the staged read capability under %#v.
+
+### func (StagedFile) LogValue
+
+```go
+func (StagedFile) LogValue() slog.Value
+```
+
+LogValue redacts the staged read capability under slog.
+
+### func (StagedFile) String
+
+```go
+func (StagedFile) String() string
+```
+
+String redacts the staged read capability under fmt.
+
+### func (StagedFile) Validate
+
+```go
+func (f StagedFile) Validate() error
+```
+
+Validate checks staged-file metadata without interpreting or echoing its capability.
+
+## type StagedInputSpec
+
+```go
+type StagedInputSpec struct {
+	Name       string
+	Required   bool
+	MaxBytes   int64
+	MediaTypes []string
+}
+```
+
+StagedInputSpec declares one file input Core may stage for a producer.
 
 ## type StreamingSource
 

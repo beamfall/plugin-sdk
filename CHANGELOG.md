@@ -11,6 +11,16 @@ compatibility identity.
   rejects child extensions that exceed their parent's typed interface,
   permission or resource ceilings. It performs no download, staging or
   activation.
+- CORE-199 adds generic, capability-safe asynchronous producer contracts for
+  operator-invoked plugin actions: bounded staged-file inputs, versioned opaque
+  checkpoints and causation-bound jobs, explicit provider resource ceilings,
+  and digest/media/provenance-bound generated artifacts. The new high-risk
+  `publish-artifact` permission authorizes only an audited request for Core to
+  validate and atomically publish against a server-retained destination; it
+  grants no raw filesystem or Library access. Workers receive only job-scoped
+  input-read and artifact-staging capabilities, never publication bearer
+  authority. The SDK types do not activate Core's dormant worker seams.
+
 - CORE-3771 adds the live source seam (ADR-0244). A plugin that lists the new `live-source`
   capability (`FeatureLiveSource`) in `FeatureEligibility` supplies a `LiveSourceProvider`, a
   compiled hook whose `Lineup` returns `LiveSource` values (key, display number, title, artwork

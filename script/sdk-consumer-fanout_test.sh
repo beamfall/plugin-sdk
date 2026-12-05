@@ -25,6 +25,7 @@ import urllib.request
 
 API_VERSION = "2026-03-10"
 CANONICAL_JOB = "conformance"
+INITIAL_RUN_404_RETRIES = 3
 SHA_PATTERN = re.compile(r"^[0-9a-f]{40}$")
 WORKFLOW_PATH = ".github/workflows/conformance.yml"
 
@@ -133,8 +134,10 @@ class FixtureTransport:
             raise FanoutError(f"{len(self.requests)} fixture requests were not consumed")
 
 
-def api_json(transport, method, path, payload=None):
+def api_json(transport, method, path, payload=None, *, allow_not_found=False):
     status, body = transport.request(method, path, payload)
+    if status == 404 and allow_not_found:
+        return None
     if status != 200:
         raise FanoutError(f"{method} {path} returned HTTP {status}, want 200")
     if not isinstance(body, dict):
@@ -167,12 +170,20 @@ def validate_run_identity(run, run_id, consumer_sha):
 def wait_for_run(transport, repository, run_id, consumer_sha, timeout_seconds, poll_seconds):
     run_path = f"/repos/{repository}/actions/runs/{run_id}"
     deadline = transport.now() + timeout_seconds
+    initial_404_retries = INITIAL_RUN_404_RETRIES
     while transport.now() < deadline:
-        run = api_json(transport, "GET", run_path)
-        validate_run_identity(run, run_id, consumer_sha)
-        if run.get("status") == "completed":
-            return run
+        # GitHub can return the dispatch ID before that exact run is readable.
+        run = api_json(transport, "GET", run_path, allow_not_found=initial_404_retries > 0)
+        if run is None:
+            initial_404_retries -= 1
+        else:
+            validate_run_identity(run, run_id, consumer_sha)
+            initial_404_retries = 0
+            if run.get("status") == "completed":
+                return run
         remaining = deadline - transport.now()
+        if remaining <= 0:
+            break
         transport.sleep(min(poll_seconds, remaining))
     raise FanoutError(f"workflow run {run_id} timed out after {timeout_seconds // 60} minutes")
 
@@ -907,7 +918,59 @@ fi
 
 fixture_tmp="$(mktemp -d)"
 trap 'rm -rf "$fixture_tmp"' EXIT INT TERM
+
+canary="$fixture_tmp/pr-credential-proof.sh"
+awk '
+  /^      - name: Prove pull requests have no integration credential$/ { step = 1; next }
+  step && /^      - / { exit }
+  step && /^        run: \|$/ { body = 1; next }
+  body { sub(/^          /, ""); print }
+' <<<"$conformance" >"$canary"
+[ -s "$canary" ] || fail "PR credential proof shell block is missing"
+mkdir "$fixture_tmp/bin" "$fixture_tmp/workspace"
+cat >"$fixture_tmp/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+[ -z "${FUTURE_REPO_PAT:-}" ] || exit 91
+[ "${1:-}" = --disable ] || exit 92
+case " $* " in
+  *' -X POST '*' https://api.github.com/repos/Beamfall/plugin-adult/actions/workflows/conformance.yml/dispatches '*)
+    cat "$TMPDIR/dispatch-status" ;;
+  *' https://api.github.com/repos/Beamfall/plugin-adult '*)
+    cat "$TMPDIR/read-status" ;;
+  *) exit 93 ;;
+esac
+EOF
+chmod +x "$fixture_tmp/bin/curl"
+
+assert_canary() {
+  local read_status="$1" dispatch_status="$2" expected_error="${3:-}" output status=0
+  printf '%s\n' "$read_status" >"$fixture_tmp/read-status"
+  printf '%s\n' "$dispatch_status" >"$fixture_tmp/dispatch-status"
+  output="$(PATH="$fixture_tmp/bin:$PATH" TMPDIR="$fixture_tmp" \
+    GITHUB_WORKSPACE="$fixture_tmp/workspace" FUTURE_REPO_PAT=synthetic-parent-canary \
+    bash "$canary" 2>&1)" || status=$?
+  if [ -z "$expected_error" ]; then
+    [ "$status" -eq 0 ] || fail "PR credential proof rejected read $read_status / dispatch $dispatch_status: $output (exit $status)"
+  else
+    [ "$status" -eq 1 ] && [ "$output" = "::error::$expected_error" ] ||
+      fail "PR credential proof rejected read $read_status / dispatch $dispatch_status incorrectly: $output (exit $status)"
+  fi
+}
+
+assert_canary 404 401
+assert_canary 404 404
+assert_canary 401 404 'private repository read returned HTTP 401, want 404'
+assert_canary 200 404 'private repository read returned HTTP 200, want 404'
+for dispatch_status in 000 200 204 403 422 500 503; do
+  assert_canary 404 "$dispatch_status" "private workflow dispatch returned HTTP $dispatch_status, want 401 or 404"
+done
+
 run_fixture_case passing pass
+run_fixture_case initial-404-recovers pass
+run_fixture_case initial-404-persists fail 30 "GET /repos/Beamfall/plugin-adult/actions/runs/101 returned HTTP 404, want 200"
+run_fixture_case observed-run-404 fail 30 "GET /repos/Beamfall/plugin-adult/actions/runs/101 returned HTTP 404, want 200"
+run_fixture_case initial-403 fail 30 "GET /repos/Beamfall/plugin-adult/actions/runs/101 returned HTTP 403, want 200"
 run_fixture_case dispatch-204 fail 30 "POST /repos/Beamfall/plugin-adult/actions/workflows/conformance.yml/dispatches returned HTTP 204, want 200"
 run_fixture_case missing fail 30 "dispatch response is missing workflow_run_id"
 run_fixture_case missing-job fail 30 "workflow run 107 has 0 canonical conformance jobs, want 1"
