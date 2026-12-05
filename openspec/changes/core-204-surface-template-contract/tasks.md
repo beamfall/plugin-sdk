@@ -2,10 +2,11 @@
 
 - [x] 1.1 Inventory existing Layout/Section/Source/Action wire behavior, Core overrides, rendering
   conformance, real plugin workflows, and CORE-202 child-slot ceilings.
-- [x] 1.2 Specify the minimum complete versioned template registry, typed slots, workflow/state
+- [ ] 1.2 Complete review of the minimum versioned template registry, typed slots, workflow/state
   model, CORE-205 interactive-session/remote-play boundary, negotiation/fallback, overrides, child
   composition, and security/a11y/performance floors.
-- [x] 1.3 Specify cross-client semantic fixtures and explicit legacy wire compatibility.
+- [ ] 1.3 Ratify cross-client semantic/performance fixture profiles and explicit legacy wire
+  compatibility with every client owner; this draft is not an implementation-complete claim.
 
 ## 2. Follow-on API review
 
@@ -25,7 +26,8 @@
 
 - [ ] 3.1 Add Core negotiation, authorization, override resolution, child-fill validation, and
   reveal-neutral diagnostics behind a default-off capability.
-- [ ] 3.2 Implement normalized semantic fixture runners for Core, iOS/tvOS/Manager, Android, and web.
+- [ ] 3.2 Implement normalized semantic/performance fixture runners for Core, iOS/tvOS/Manager,
+  Android, web, and desktop viewer, including the network/sample/controller lifecycle matrix.
 - [ ] 3.3 Ship template families only when every required fixture passes; keep unsupported
   capabilities absent rather than claiming partial compatibility.
 

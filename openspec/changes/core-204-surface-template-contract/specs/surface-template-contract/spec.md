@@ -22,6 +22,39 @@ template version SHALL list its allowed placements. Global host shells are not p
 - **WHEN** a surface uses an unknown placement or attempts to replace an account shell
 - **THEN** validation rejects it
 
+### Requirement: Placement discovery and multiplicity are deterministic
+
+Cardinality SHALL be <=1 per plugin plus Library for `library-home`, entity kind for `entity-detail`,
+server for search/manage/setup/status, job kind for `job-detail`, or session for playback/interactive.
+`workflow` SHALL be <=16 per plugin+server.
+
+#### Scenario: Two singleton management surfaces are declared
+
+- **WHEN** one plugin exceeds the `plugin-manage` cardinality for the same scope
+- **THEN** validation rejects the bundle instead of selecting by load order
+
+### Requirement: Placement scopes and discovery are fixed
+
+Library/entity surfaces SHALL use navigation/entity manifests; search, workflow, job, status, setup,
+and inventory surfaces their matching host registries; companions the active session manifest.
+Resolution SHALL apply Profile/Reveal or operator/admin/session scope appropriate to that registry.
+
+#### Scenario: Search contribution bypasses Reveal scope
+
+- **WHEN** a search surface is resolved for a Profile
+- **THEN** only its Reveal-filtered search-registry contribution is discoverable
+
+### Requirement: Placement ordering is stable
+
+Ordered placements SHALL use bounded `order`, then `(pluginID, surfaceID)` tie-break. Library order
+precedes that tie-break for library homes; exact entity/job kind and active plugin select their
+singleton surfaces. Load order SHALL never decide presentation.
+
+#### Scenario: Workflow order values tie
+
+- **WHEN** two workflow surfaces have the same `order`
+- **THEN** plugin and surface IDs produce the same order on every host
+
 ### Requirement: The registry covers complete plugin workflows
 
 The registry SHALL include catalog browse/detail/search, form, wizard, durable job, staged review,
@@ -80,13 +113,18 @@ transforms SHALL fail. The host SHALL resolve device and accessibility variants.
 ### Requirement: Capability reports are typed and authenticated
 
 Capabilities SHALL use closed IDs, dependency rules, fixed units, and comparison directions. A
-report SHALL bind to enrollment and include client family, OS, build identity, registry digest, and
-expiry. `mobile` and `tv` SHALL report independently even when sharing code.
+report SHALL bind to enrollment and include provenance-verified family, OS/build identity, registry
+digest, and expiry. Family/build SHALL be server-derived, not trusted from the report payload.
 
 #### Scenario: Report has unknown units
 
 - **WHEN** a capability limit uses an unknown ID or unit
 - **THEN** Core ignores that capability and fails any dependency on it closed
+
+#### Scenario: Shared code reports as another client family
+
+- **WHEN** a mobile payload claims the enrolled TV or desktop-viewer family/build
+- **THEN** Core uses enrollment/build provenance and refuses the promoted capabilities
 
 ### Requirement: Version negotiation is deterministic
 
@@ -102,8 +140,8 @@ SHALL fail closed. A compatible minor's unknown optional addition MAY be skipped
 ### Requirement: Fallback is a bounded tagged union
 
 Fallback SHALL be `surface`, `legacy-layout`, or `host-state`. Graphs SHALL be acyclic, same-placement,
-and at most four edges deep. Each edge SHALL preserve or reduce authority, sensitivity, actions, and
-required capabilities. An optional surface may be omitted only after fallback fails.
+and at most four edges deep. Before traversal, the failed surface SHALL be suppressed and cancelled.
+The path SHALL use maximum sensitivity/union restrictions and intersect permissions/actions.
 
 #### Scenario: Fallback escalates sensitivity
 
@@ -112,7 +150,7 @@ required capabilities. An optional surface may be omitted only after fallback fa
 
 ### Requirement: Legacy fallback is capability-negotiated
 
-Before choosing `legacy-layout`, the host SHALL support that layout's role/archetype, section and
+Before choosing `legacy-layout`, the host SHALL support and receive that layout's role/archetype, section and
 source kinds, artwork, filters, sorts, and playback affordances. It SHALL NOT translate unknown
 legacy vocabulary into template bindings.
 
@@ -120,6 +158,11 @@ legacy vocabulary into template bindings.
 
 - **WHEN** a required legacy fallback section is unsupported
 - **THEN** fallback continues or reaches a host state instead of claiming full compatibility
+
+#### Scenario: Matching archetype is not delivered
+
+- **WHEN** an entity-detail fallback names an archetype absent from the delivered manifest
+- **THEN** resolution remains on `host-state` or another valid fallback
 
 ### Requirement: Surface actions add required invocation context
 
@@ -204,34 +247,141 @@ NOT receive account credentials or input grants, open arbitrary listeners, or de
 
 Launch/input grants SHALL bind server, origin, enrolled device, profile, audience, target, session,
 channel, and expiry. Control grants SHALL be single-use per connection, replay-protected,
-concurrency-limited, rotated on reconnect, and revoked on replacement, relock, revoke, or end.
+concurrency-limited, rotated on reconnect, and invalid after key-epoch change or restart.
 
 #### Scenario: Reconnect grant is replayed
 
 - **WHEN** a consumed, expired, cross-origin, cross-device, or cross-session control grant is reused
 - **THEN** Core forwards zero input events and closes or reauthorizes the channel
 
-### Requirement: Interactive latency and buffering gates are measurable
+### Requirement: Interactive revocation has explicit cutoffs
 
-On the versioned reference LAN profile, input receipt to presented-frame acknowledgement SHALL be
-p95 <=80 ms and p99 <=120 ms over ten minutes. Video queue SHALL be <=2 decoded frames and audio
-queue <=60 ms. Late video SHALL drop rather than accumulate, and input SHALL not wait on media.
+Logout, permission removal, replacement connection, relock, suspend, crash, revoke, and end SHALL
+stop forwarding within 250 ms. Restart/key-epoch change SHALL invalidate grants before acceptance.
+Authorization heartbeat SHALL be <=1 second with a 2.25-second hard lease on silent partition.
 
-#### Scenario: Encoder falls behind
+#### Scenario: Permission is removed
 
-- **WHEN** real-time frames arrive later than the two-frame queue permits
-- **THEN** superseded frames drop and the client does not build a playback buffer
+- **WHEN** control permission is removed during a session
+- **THEN** forwarding stops within 250 ms and no later event reaches the runtime
+
+### Requirement: Controller packets are ordered and fresh
+
+Each packet SHALL carry authenticated session ID, physical-controller ID, monotonic sequence, and
+client monotonic time. Core SHALL drop wrong IDs, duplicates/replays, sequence <= last accepted, and
+events older than 100 ms after bounded clock-offset estimation.
+
+#### Scenario: Old analog packet arrives late
+
+- **WHEN** an older sequence arrives after its newer value
+- **THEN** Core drops it without changing runtime state
+
+### Requirement: Controller delivery matches control semantics
+
+Button edges SHALL use a reliable ordered lane. Analog and motion values SHALL be latest-wins per
+control. Clients SHALL send a complete held/neutral snapshot at >=20 Hz. Media backpressure SHALL
+NOT delay controller delivery.
+
+#### Scenario: Analog packets reorder
+
+- **WHEN** several stick positions arrive out of order
+- **THEN** only the newest accepted position is forwarded
 
 ### Requirement: Controller forwarding is bounded and safe
 
-The standard profile SHALL support four assigned controllers. Assignment SHALL be unique by
-session/player/control. Disconnect, revoke, relock, background, and end SHALL stop forwarding within
-250 ms; zero later events SHALL reach the runtime.
+The standard profile SHALL support at least four physical controllers. Within one session, a physical
+controller SHALL map to at most one player. The host SHALL own an unremappable secure-release chord.
 
 #### Scenario: Two players claim one control
 
-- **WHEN** concurrent assignments overlap the same session/player/control tuple
+- **WHEN** two players claim one physical controller in a session
 - **THEN** Core accepts at most one and forwards no ambiguous input
+
+### Requirement: Controller loss always releases state
+
+Blur, pointer-lock loss, detach, background, suspend, revoke, secure release, and quit SHALL synthesize
+neutral/release and stop haptics within 250 ms, then forward nothing. Ten thousand lifecycle cycles
+SHALL yield zero stuck controls and zero post-cutoff events.
+
+#### Scenario: Controller detaches while a button is held
+
+- **WHEN** the physical controller disconnects
+- **THEN** the runtime receives release/neutral within 250 ms and no later input
+
+### Requirement: Sensitive interactive channels default off
+
+Microphone, camera, clipboard, and text injection SHALL be disabled unless separately authorized by
+a scoped permission and channel grant. Control authorization SHALL NOT imply any of them.
+
+#### Scenario: Game requests clipboard without a grant
+
+- **WHEN** no clipboard permission/channel is active
+- **THEN** the host returns unavailable and transfers no clipboard data
+
+### Requirement: Input-to-photon tiers are normative
+
+At 1% reference loss, physical-input-to-photon p95/p99 SHALL be <=50/75 ms wired LAN, <=70/100 ms
+Wi-Fi LAN, <=120/180 ms WAN direct, and <=150/220 ms relay. Measurement SHALL start at physical
+input capture and end at photodiode/presentation evidence, not an app acknowledgement.
+
+#### Scenario: Relay misses its p99 gate
+
+- **WHEN** relay p99 input-to-photon exceeds 220 ms on the reference matrix
+- **THEN** that build cannot advertise the relay performance tier
+
+### Requirement: Controller RTT and jitter tiers are normative
+
+At 1% loss, controller RTT p95/p99 and jitter p95 SHALL be <=12/20/3 ms wired, <=30/50/8 ms Wi-Fi,
+<=80/120/20 ms WAN direct, and <=110/160/30 ms relay. RTT SHALL use physical capture to an
+authenticated runtime-receipt echo; jitter SHALL use accepted-event inter-arrival error.
+
+#### Scenario: WAN controller jitter exceeds its gate
+
+- **WHEN** WAN-direct p95 inter-arrival jitter exceeds 20 ms
+- **THEN** the client cannot advertise that controller tier
+
+### Requirement: Real-time video never becomes playback buffering
+
+At 60 fps, video jitter buffering SHALL be <=2 frames and <=33 ms; 66 ms SHALL be allowed only when
+labeled 30 fps. Capture and presentation queues SHALL be <=1 frame each. Encoding SHALL use no
+B-frames, lookahead, or reorder queue. Late frames SHALL drop.
+
+#### Scenario: Encoder falls behind at 60 fps
+
+- **WHEN** a third/older frame would exceed 33 ms jitter buffering
+- **THEN** the superseded frame drops instead of extending latency
+
+### Requirement: Codec and adaptation gates are normative
+
+Encode and decode p95 SHALL each be <=12 ms on advertised hardware and <=25 ms on fallback.
+Adaptation order SHALL be bitrate, resolution, optional effects, then FPS. Failure to sustain
+540p30 for five seconds SHALL pause with honest degraded state.
+
+#### Scenario: Minimum ladder cannot be sustained
+
+- **WHEN** 540p30 delivery misses its budget continuously for five seconds
+- **THEN** the session pauses instead of lowering silently or accumulating frames
+
+### Requirement: Higher loss degrades honestly
+
+Executable 3%, 5%, and 10% loss cases SHALL enter `degraded` within one second, report actual tier
+and quality, preserve input/no-buffer safety, and SHALL NOT claim the 1% latency SLO.
+
+#### Scenario: Loss rises to ten percent
+
+- **WHEN** the measured path enters the 10% fixture
+- **THEN** quality state changes within one second and retained media remains bounded
+
+### Requirement: Advanced controller features are optional and safe
+
+Haptics SHALL be capability-gated, bounded, and stopped on release/revoke. Gyro SHALL require enable,
+calibration, rate bounds, and neutral fallback. Remapping SHALL preserve secure release and required
+accessible actions, with spoken labels/state and non-motion alternatives.
+
+#### Scenario: User remaps secure release
+
+- **WHEN** a mapping attempts to remove or shadow secure release
+- **THEN** the host rejects that mapping
 
 ### Requirement: Interactive capabilities negotiate independently
 
@@ -243,6 +393,17 @@ local launch. Missing input semantics SHALL NOT be guessed or treated as media p
 
 - **WHEN** only the TV enrollment advertises four-controller input
 - **THEN** a mobile enrollment cannot inherit that capability from shared code or build identity
+
+### Requirement: Real-time gates are transport-neutral
+
+Conformance SHALL measure outcomes without requiring a wire protocol. A relay capability SHALL keep
+media/input end-to-end confidential from the relay and satisfy its tier independently. Protocol and
+byte-blind relay selection SHALL be decided by the binding transport ADR.
+
+#### Scenario: Reliable transport buffers loss recovery
+
+- **WHEN** a candidate protocol meets delivery but violates jitter/no-buffer gates
+- **THEN** it fails conformance regardless of protocol name
 
 ### Requirement: Templates use host-owned state families
 
@@ -312,8 +473,9 @@ telemetry, and diagnostics SHALL be Reveal-safe, scoped, bounded, and secret-fre
 ### Requirement: Baseline rendering performance is measurable
 
 On the versioned fixture client, available structure SHALL be usable within 100 ms. Main-thread
-tasks SHALL be <=8 ms and animated interaction p95 frame time <=16.7 ms. A host MAY reduce optional
-effects and resolution but SHALL preserve meaning and required actions.
+work attributable to the template SHALL be p95 <=8 ms per rendered frame with no long task >50 ms;
+animated interaction SHALL have p95 frame time <=16.7 ms. Native runners SHALL measure equivalent
+UI-thread work, not require a browser task model.
 
 #### Scenario: Low-power device exceeds frame budget
 
@@ -333,14 +495,26 @@ Search SHALL NOT scan or materialize the complete collection.
 
 ### Requirement: Paging and mounting are bounded
 
-Collection surfaces SHALL mount <=72 item nodes, request <=100 rows per page, and overscan <=2
-viewports. Page navigation SHALL do O(page-size) client work and at most one foreground request.
-Discarded pages SHALL release item/artwork references.
+Collection surfaces SHALL materialize <=72 item views, request <=100 rows per page, and overscan <=2
+viewports. Page/seek SHALL do O(page-size) client work and at most one foreground source-page request;
+artwork requests SHALL use a separate bound. "Item" means a materialized item view on each platform,
+not every descendant DOM/semantic node.
 
 #### Scenario: User pages through a large collection
 
 - **WHEN** the user advances through ten pages
-- **THEN** mounted nodes and retained payloads stay within the registry/cache limits
+- **THEN** materialized item views and retained payloads stay within registry/cache limits
+
+### Requirement: Cursors and retained collection cache are bounded
+
+Cursors SHALL include stable sort tuple and canonical-ID tie-break. Equal sort values SHALL not
+duplicate or omit items across page/seek. A surface SHALL retain <=3 pages/300 item records and <=64
+MiB decoded artwork, evicting by deterministic LRU within Reveal scope.
+
+#### Scenario: Equal titles cross a page boundary
+
+- **WHEN** many results share the selected sort value
+- **THEN** canonical-ID tie-break produces stable, duplicate-free forward and reverse paging
 
 ### Requirement: Inactive surfaces have zero continuing cost
 
@@ -353,6 +527,17 @@ retain no surface-owned item/artwork payloads.
 - **WHEN** negotiation switches to fallback
 - **THEN** the rejected surface reaches zero continuing work within 100 ms
 
+### Requirement: Installed inactive plugins have zero runtime registration
+
+An installed but inactive/disabled plugin SHALL contribute inventory metadata only: zero surface,
+action, source, or route registration; hydration; assets; timers; hooks/callbacks; workers; and
+plugin-owned cache entries.
+
+#### Scenario: Installed plugin remains disabled
+
+- **WHEN** Core inventories but does not activate the package
+- **THEN** before/after registry and resource traces differ only by inventory metadata
+
 ### Requirement: Accessibility gates are measurable
 
 Applicable fixtures SHALL report zero serious/critical semantic violations, reach every focusable
@@ -364,11 +549,32 @@ Templates SHALL retain WCAG 2.2 AA, reflow, contrast, reduced-motion, input, and
 - **WHEN** a job changes from running to failed
 - **THEN** each applicable assistive modality receives one equivalent failure announcement
 
+### Requirement: Accessibility size and scale gates are exact
+
+Interactive targets SHALL be >=44 pt on Apple, >=44 CSS px on web, and >=48 dp on Android. Layouts
+SHALL preserve meaning/actions at web 200% zoom, Apple maximum Dynamic Type, and Android font scale
+2.0 without two-dimensional page scrolling except intrinsically two-dimensional content.
+
+#### Scenario: Text reaches maximum supported scale
+
+- **WHEN** the platform's required scale fixture is active
+- **THEN** copy reflows without clipping or hiding a required action
+
+### Requirement: Virtualized accessibility position is stable
+
+Virtualized items SHALL expose logical position and total through platform semantics. Spacer,
+sentinel, skeleton, and recycled placeholder views SHALL never be focusable or counted as content.
+
+#### Scenario: Screen reader crosses a virtual page
+
+- **WHEN** the next item window materializes
+- **THEN** position/total remain monotonic and focus never lands on a spacer
+
 ### Requirement: Fixture modalities are explicit
 
-Each fixture SHALL declare applicable `touch`, `keyboard`, `pointer`, `dpad`, `screen-reader`, and
-`controller` modalities. A runner SHALL assert only advertised applicable modalities. Absence of a
-template-required modality SHALL fail negotiation, not silently skip the fixture.
+Each fixture SHALL declare applicable `touch`, `keyboard`, `pointer`, `dpad`, `screen-reader`,
+`controller`, `gyro`, and `haptics` modalities. A runner SHALL assert only advertised applicable
+modalities. Absence of a template-required modality SHALL fail negotiation, not skip the fixture.
 
 #### Scenario: Touch-only client runs TV fixtures
 
@@ -398,11 +604,33 @@ authority-bearing events SHALL fail. Optional events SHALL be explicitly allowed
 - **WHEN** a trace contains an authority-bearing action absent from expected/optional events
 - **THEN** conformance fails even if pixels match
 
+### Requirement: Real-time oracle matrix is executable
+
+Each wired, Wi-Fi, WAN-direct, and relay tier SHALL run five deterministic ten-minute seeds at 1%
+loss for hardware and fallback codec paths, with >=36,000 photon and >=10,000 controller RTT samples
+per seed/path. The matrix SHALL also run 3%, 5%, and 10% loss and 10,000 controller lifecycle cycles.
+
+#### Scenario: Sample count is short
+
+- **WHEN** a tier/path produces fewer than its required valid samples
+- **THEN** the oracle reports insufficient evidence instead of calculating a passing percentile
+
+### Requirement: Network profiles are exact and versioned
+
+The 1% profiles SHALL inject RTT/jitter/bandwidth of 2/0.5 ms/1 Gbit/s wired, 20/5 ms/100 Mbit/s
+Wi-Fi, 60/15 ms/25 Mbit/s WAN direct, and 90/20 ms/15 Mbit/s relay. Profile/seed/runtime/codec and
+measurement provenance SHALL appear in each oracle result.
+
+#### Scenario: Runner changes relay jitter
+
+- **WHEN** injected relay jitter differs from 20 ms
+- **THEN** the result cannot be compared to or advertised as the canonical relay tier
+
 ### Requirement: Clients advertise only proven conformance
 
-iOS, Android, web, TV, and Manager SHALL run common semantic fixture IDs. Pixel identity SHALL NOT
-be required. A client SHALL NOT advertise a template/version/capability until its required semantic,
-performance, security, and applicable-modality fixtures pass.
+iOS, Android, web, TV, desktop-viewer, and Manager SHALL run common semantic fixture IDs. Pixel
+identity SHALL NOT be required. A client SHALL NOT advertise a template/version/capability until its
+required semantic, performance, security, and applicable-modality fixtures pass.
 
 #### Scenario: Renderer has partial keyboard support
 

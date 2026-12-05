@@ -41,13 +41,34 @@ changing a slot or state is a new major.
 
 `placement` is one of `library-home`, `entity-detail`, `search`, `plugin-manage`, `setup`,
 `workflow`, `job-detail`, `status-detail`, `playback-companion`, or `interactive-session`; each
-template publishes its allowed placements. `fallback` is a tagged union: `surface` names another
+template publishes its allowed placements. The registry defines per placement: declaration
+cardinality per plugin/scope, deterministic order key, scope key, discovery route, and permitted
+legacy mapping. `library-home` maps only to legacy `browse`; `entity-detail` maps only to a delivered
+matching kind/archetype `detail`; other placements have no legacy mapping. `fallback` is a tagged union: `surface` names another
 fully valid same-placement surface in the bundle, `legacy-layout` names a matching browse/detail
 layout, and `host-state` names a host-owned incompatible/unavailable state. Graphs are acyclic with
-maximum depth four. Every edge must preserve or reduce permissions, sensitivity, actions, and
-required capabilities. The host negotiates a legacy layout's section kinds, sources, archetype,
+maximum depth four. Before following an edge, the failed surface is suppressed and cancelled. The
+path uses the maximum sensitivity and union of restrictions across visited nodes; permissions and
+actions are intersected, so fallback cannot escalate. The host negotiates a legacy layout's section
+kinds, sources, delivered role/archetype,
 artwork, filters, sorts, and playback affordances before selecting it. This makes fallback
 deterministic and prevents translation between schemas or escalation through a simpler surface.
+
+The initial placement registry is exact; `order` is a bounded signed integer and ties use
+`(pluginID, surfaceID)`:
+
+| Placement | Cardinality and scope | Discovery/order | Legacy mapping |
+|---|---|---|---|
+| `library-home` | <=1 per plugin+Library; resolved per Profile | navigation manifest; Library order then tie-break | that plugin's one `browse` layout |
+| `entity-detail` | <=1 per plugin+entity kind; Library+entity+Profile | entity manifest; exact kind before archetype | delivered `detail` with exact kind/archetype |
+| `search` | <=1 per plugin+server; resolved per Profile/Reveal | search registry; `order`, then tie-break | none |
+| `plugin-manage` | <=1 per plugin+server; operator scope | plugin inventory; tie-break | none |
+| `setup` | <=1 per plugin+server; setup/admin scope | setup manifest; `order`, then tie-break | none |
+| `workflow` | <=16 per plugin+server; target/session scope | workflow registry; `order`, then tie-break | none |
+| `job-detail` | <=1 per plugin+job kind; authorized job scope | job manifest; exact job kind | none |
+| `status-detail` | <=1 per plugin+server; operator scope | status inventory; tie-break | none |
+| `playback-companion` | <=1 per plugin+playback session | playback manifest; exact active plugin | none |
+| `interactive-session` | <=1 per interactive session | session manifest; exact active plugin | none |
 
 ## Minimum template registry
 
@@ -178,19 +199,55 @@ cannot open arbitrary listeners. CORE-204/205 implementation is blocked on that 
 Launch/input grants are signed or server-held opaque capabilities bound to server, origin, enrolled
 device, profile, audience, target, session, channel (`media`, `control`, or `telemetry`), and expiry.
 Control grants are single-use on connection, replay-protected, concurrency-limited, and rotated on
-reconnect. Origin/audience/channel mismatch, replay, replacement connection, revocation, relock, or
-session end closes forwarding; the runtime never decides authorization.
+reconnect. Origin/audience/channel mismatch, replay, replacement connection, logout, permission
+removal, key-epoch change, server restart, relock, suspend, adapter crash, or session end closes
+forwarding; the runtime never decides authorization. Explicit revocation cuts forwarding within
+250 ms. A one-second authorization heartbeat and 2.25-second hard lease bound silent partition; no
+grant survives restart or key-epoch change.
 
-CORE-205 uses a separately measured real-time profile. On the checked-in reference LAN fixture
-(wired client/server, controlled 1 ms one-way network delay and no induced loss), input receipt to
-presented-frame acknowledgement is p95 <= 80 ms and p99 <= 120 ms over a ten-minute run. The client
-queues at most two decoded video frames and 60 ms of audio, drops superseded late frames rather than
-building a playback buffer, and sends controller input without media-queue backpressure. The
-standard profile supports four simultaneously assigned controllers. Assignment is unique by
-`(session, player, control)`; disconnect, revoke, relock, background, or session end stops forwarding
-within 250 ms and zero later events reach the runtime. A stale or cross-session grant always yields
-zero forwarded events. Capability reports may advertise stricter figures or a lower controller
-count, but a target requiring a missing gate cannot launch remotely.
+Every input packet carries authenticated session ID, physical-controller ID, monotonically
+increasing sequence and client monotonic time. Core drops a wrong ID, duplicate/replay, sequence at
+or below the accepted sequence, or event older than 100 ms after bounded clock-offset estimation.
+Button edges use the reliable ordered control lane; analog/motion is latest-wins per control. A full
+held/neutral snapshot arrives at least 20 Hz. One physical controller maps to at most one player in
+a session. The host owns an unremappable secure-release chord. Blur, pointer-lock loss, detach,
+background, suspend, revoke, and quit synthesize neutral/release within 250 ms, stop haptics, and
+forward nothing later. Microphone, camera, clipboard, and text injection are disabled unless a
+separate scoped permission and channel grant authorize them.
+
+CORE-205 gates are outcome-based and transport-neutral. Executable profiles inject 1% packet loss:
+
+| Tier | Emulator RTT / jitter / bandwidth | Physical input-to-photon p95 / p99 | Controller RTT p95 / p99 | Controller jitter p95 |
+|---|---|---|---|---|
+| wired LAN | 2 ms / 0.5 ms / 1 Gbit/s | 50 / 75 ms | 12 / 20 ms | 3 ms |
+| Wi-Fi LAN | 20 ms / 5 ms / 100 Mbit/s | 70 / 100 ms | 30 / 50 ms | 8 ms |
+| WAN direct | 60 ms / 15 ms / 25 Mbit/s | 120 / 180 ms | 80 / 120 ms | 20 ms |
+| relay | 90 ms / 20 ms / 15 Mbit/s | 150 / 220 ms | 110 / 160 ms | 30 ms |
+
+Each tier runs five deterministic seeds for ten minutes, with at least 36,000 photon and 10,000
+controller RTT samples per seed/runtime path. Separate 3%, 5%, and 10% loss cases enter `degraded`
+within one second, report actual tier/quality, and retain no-buffer/input safety; they do not claim
+the 1% latency SLO. Ten thousand attach/assign/detach/revoke cycles yield zero stuck controls and
+zero post-cutoff events.
+
+At 60 fps, total video jitter buffering is both <=2 frames and <=33 ms; 66 ms is permitted only
+when explicitly labeled 30 fps. Capture and presentation queues are <=1 frame each. The encoder
+uses no B-frames, lookahead, or reorder queue. Encode and decode are each p95 <=12 ms on advertised
+hardware and <=25 ms on advertised fallback. Adaptation reduces bitrate, then resolution, then
+optional effects, then frame rate. Failure to sustain 540p30 for five seconds pauses the session in
+an honest degraded state instead of accumulating media.
+
+The standard profile supports at least four simultaneous physical controllers. Haptics require a separate
+capability, bounded intensity/duration/rate, and stop on release/revoke. Gyro requires explicit
+enablement, calibration, rate bounds, and neutral fallback. Remapping uses host-known controls,
+cannot remove secure release or accessible actions, exposes spoken labels/state, and works without
+gesture, motion, color, or haptics.
+
+Protocol selection belongs to the runtime/transport ADR. Current research favors WebRTC-style
+real-time direct transport and a future TURN-style byte-blind relay where direct connectivity fails.
+The relay cannot decrypt media or input. A reliable QUIC stream alone is not assumed because
+head-of-line recovery can violate the no-buffer/latest-wins gates; the current reliable-QUIC path
+is not accepted as the default remote-play transport unless it independently passes every tier.
 
 ## State families
 
@@ -209,9 +266,10 @@ never pretends an action succeeded. Focus moves to a stable host anchor when con
 
 Each client reports template ID, supported major and maximum minor, optional capabilities, and hard
 limits. Capability IDs and dependencies come from a closed registry; numeric limits declare fixed
-units and comparison direction. Reports are authenticated to enrollment and carry client family
-(`mobile`, `tv`, `web`, or `manager`), OS, build identity, registry digest, and expiry. Mobile and TV
-are distinct reports even when they share code. Core intersects that report with the plugin range
+units and comparison direction. Reports are authenticated to enrollment and carry server-derived,
+provenance-verified family (`mobile`, `tv`, `web`, `desktop-viewer`, or `manager`), OS/build identity,
+registry digest, and expiry. A payload cannot self-promote its family/build. Mobile, TV, and desktop
+viewer report independently even when sharing code. Core intersects that report with the plugin range
 and server policy, choosing the highest
 implemented compatible minor. Required capabilities must be present. Optional capabilities may be
 omitted using the template's named semantic fallback.
@@ -257,20 +315,28 @@ text, artwork requests, concurrent hydrations, refresh rate, and retained cache.
 retain the 24-section maximum and shelf/grid virtualization rules. The registry-wide baseline is:
 
 - structure/controls become usable within 100 ms of already-available manifest data on the fixture
-  client; main-thread tasks are <= 8 ms and animated interaction sustains p95 frame time <= 16.7 ms;
-- no collection surface mounts more than 72 item nodes or requests more than 100 rows per page;
+  client; template-attributable main-thread work is p95 <= 8 ms per rendered frame, creates no long
+  task > 50 ms, and animated interaction sustains p95 frame time <= 16.7 ms;
+- no collection surface materializes more than 72 item views or requests more than 100 rows per page;
   viewport overscan is <= two viewports and discarded pages release their item/artwork references;
 - indexed search over the canonical one-million-item fixture returns its first 50 results in
   p95 <= 200 ms warm and <= 750 ms after process start, cancels superseded queries within 100 ms,
   and neither scans nor materializes the full result set;
-- advancing or reversing a page performs O(page-size) client work, makes at most one foreground
-  page request, and does not refetch an unchanged prior page while its bounded cache entry is live;
+- cursors contain stable sort tuple plus canonical ID tie-break, preventing duplicate/omitted equal
+  values; page/seek does O(page-size) work, makes at most one foreground source-page request
+  (artwork separately bounded), and retains <=3 pages/300 records and <=64 MiB decoded artwork;
 - an unmounted, hidden, unsupported, inactive, or fallback-replaced surface has zero polling,
   hydration, animation-frame callbacks, media decode, and plugin work after cancellation settles
   (within 100 ms), and retains no surface-owned item/artwork payloads;
 - automated accessibility fixtures contain zero serious/critical semantic violations, every
   focusable node is reachable once in declared order, and a state transition emits at most one
-  equivalent live-region announcement.
+  equivalent live-region announcement; targets are >=44 pt Apple, >=44 CSS px web and >=48 dp
+  Android, and pass web 200% zoom, Apple maximum Dynamic Type and Android font scale 2.0.
+
+An installed but inactive/disabled plugin contributes inventory metadata only: zero surface/action/
+source/route registration, hydration, asset load, timer, hook/callback, worker, and plugin cache.
+Virtual lists expose stable position/total semantics through platform accessibility APIs; spacers,
+sentinels, and recycled placeholders are never focusable.
 
 The numeric gates are evaluated on versioned fixture hardware/network profiles stored with the
 registry. A profile change is reviewed like a contract change and results record both threshold and
@@ -289,7 +355,8 @@ ordered stimuli, expected normalized trace assertions, and numeric budgets. The 
 semantic nodes and relationships, state/focus/announcement transitions, action availability and
 invocation, source requests/cancellation/paging, diagnostics, resource counters, and timestamps.
 Fixtures declare applicable modalities (`touch`, `keyboard`, `pointer`, `dpad`, `screen-reader`,
-`controller`) and only assert a modality on client profiles that advertise it; absence of a required
+`controller`, `gyro`, `haptics`) and only assert a modality on client profiles that advertise it;
+absence of a required
 template modality remains a negotiation failure rather than a skipped test. Volatile IDs and
 wall-clock values are replaced by fixture symbols; arrays whose order is not
 semantic are sorted by the registry rule. The same oracle evaluates every renderer trace and emits
@@ -308,8 +375,8 @@ major/minor the fixture set covers:
 - operator/profile override precedence, Reveal/relock focus, child authority intersection/removal,
   and the legacy `LayoutSpec` byte-for-byte/behavior fallback.
 
-iOS, Android, web, TV, and Manager renderers consume the same fixture IDs and produce that normalized
-trace. Conformance requires semantic equivalence, not pixel identity.
+iOS, Android, web, TV, desktop-viewer, and Manager renderers consume the same fixture IDs and produce
+that normalized trace. Conformance requires semantic equivalence, not pixel identity.
 Visual goldens are additional evidence. A template version cannot be advertised by a client until
 all required fixtures pass; partial support is represented as absent capabilities, never a false
 version claim.
