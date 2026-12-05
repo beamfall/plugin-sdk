@@ -20,9 +20,10 @@ consistently.
 - Add bounded staged-file invocation values. The worker receives an opaque, expiring read
   capability and authenticated metadata, never a host path.
 - Add a versioned opaque checkpoint and causation token to a generic producer job invocation.
-- Add generated-artifact results that bind an opaque artifact capability to its declared media
-  type, exact byte length, SHA-256 digest, provenance, and an operator-authorized opaque publication
-  sink.
+- Add generated-artifact results that bind a job-private staged object to its declared media type,
+  exact byte length, SHA-256 digest, provenance, non-secret job identity, and Core-issued binding
+  digest. The worker receives a write-only artifact-staging capability; destination publication
+  authority remains server-side.
 - Add `publish-artifact` to the Integration Plugin permission vocabulary. It is high risk and is
   only a request for Core to validate and atomically publish a completed artifact; it is not file,
   ingest, database, or Library access.
@@ -44,8 +45,8 @@ consistently.
   oversized strings, zero or over-limit sizes, and resource values outside host ceilings fail
   closed.
 - A producer action that omits `plugin-job` or `publish-artifact`, refers to an undeclared
-  permission, duplicates input/output names, or declares no input/output is rejected by bundle
-  validation.
+  permission, is not high risk, duplicates input/output names, or declares no input/output is
+  rejected by bundle validation.
 - A generated artifact whose result does not match one of the producer's declared output media
   types is rejected by the host before publication.
 - The SDK validates descriptor shape only. A host that has not implemented the capability methods

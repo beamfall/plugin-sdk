@@ -225,10 +225,12 @@ func ValidateBundle(bundle Bundle) error {
 		if action.Risk != "" && !slices.Contains(ActionRiskLevels(), action.Risk) {
 			return fmt.Errorf("plugin %s: action %q risk %q is not in {%s}", bundle.ID, action.ID, action.Risk, strings.Join(ActionRiskLevels(), ", "))
 		}
+		actionPermissions := map[string]bool{}
 		for _, permission := range action.RequiredPermissions {
 			if !slices.Contains(PermissionKinds(), permission) {
 				return fmt.Errorf("plugin %s: action %q permission %q is not in {%s}", bundle.ID, action.ID, permission, strings.Join(PermissionKinds(), ", "))
 			}
+			actionPermissions[permission] = true
 		}
 		inputFields := map[string]bool{}
 		for _, field := range action.InputFields {
@@ -239,6 +241,27 @@ func ValidateBundle(bundle Bundle) error {
 				return fmt.Errorf("plugin %s: action %q declares duplicate input field %q", bundle.ID, action.ID, field.Name)
 			}
 			inputFields[field.Name] = true
+		}
+		if action.Producer != nil {
+			if action.Risk != "high" {
+				return fmt.Errorf("plugin %s: producer action %q risk must be high", bundle.ID, action.ID)
+			}
+			if err := action.Producer.Validate(); err != nil {
+				return fmt.Errorf("plugin %s: action %q: %w", bundle.ID, action.ID, err)
+			}
+			for _, required := range []string{"plugin-job", "publish-artifact"} {
+				if !actionPermissions[required] {
+					return fmt.Errorf("plugin %s: producer action %q requires permission %q", bundle.ID, action.ID, required)
+				}
+				if !permissionKinds[required] {
+					return fmt.Errorf("plugin %s: producer action %q requires undeclared permission %q", bundle.ID, action.ID, required)
+				}
+			}
+			for _, input := range action.Producer.Inputs {
+				if inputFields[input.Name] {
+					return fmt.Errorf("plugin %s: action %q reuses input name %q", bundle.ID, action.ID, input.Name)
+				}
+			}
 		}
 		if err := validateLocaleString(action.Confirmation); err != nil {
 			return fmt.Errorf("plugin %s: action %q confirmation: %w", bundle.ID, action.ID, err)

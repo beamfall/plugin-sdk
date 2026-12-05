@@ -15,6 +15,12 @@ func TestVocabularyAccessorsReturnCopies(t *testing.T) {
 		t.Fatal("appending returned PermissionKinds slice changed SDK vocabulary length")
 	}
 
+	gpus := GPUPostures()
+	gpus[0] = "mutated"
+	if GPUPostures()[0] == "mutated" {
+		t.Fatal("mutating returned GPUPostures slice changed SDK vocabulary")
+	}
+
 	policy, ok := PermissionPolicyFor("request-file-mutation")
 	if !ok {
 		t.Fatal("PermissionPolicyFor rejected a known permission")
@@ -53,6 +59,7 @@ func TestVocabularyAccessorsReturnCopies(t *testing.T) {
 func TestPermissionPolicyCoversClosedVocabulary(t *testing.T) {
 	highRisk := map[string]bool{
 		"read-catalog":          true,
+		"publish-artifact":      true,
 		"profile-link":          true,
 		"request-ingest":        true,
 		"request-file-mutation": true,
