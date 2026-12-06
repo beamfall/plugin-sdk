@@ -47,6 +47,15 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## Unreleased: opaque provider fetch client
+
+An additive, source-compatible interface for CORE-249. `ProviderFetchClient`
+lets a plugin select a host-declared purpose with bounded non-secret
+parameters while Core retains the capability bearer, provider origin, request
+shape, credentials, secret references, transport policy and receipt. It will
+ship only after independent review under the next unused immutable SDK tag;
+consumer drafts use the exact structural method shape until that tag exists.
+
 ## Unreleased: `square` artwork slot
 
 An additive, source-compatible change (CORE-0468). `ArtworkSlots()` gains `square`, a 1:1 slot

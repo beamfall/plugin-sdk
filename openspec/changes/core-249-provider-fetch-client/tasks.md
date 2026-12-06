@@ -1,7 +1,7 @@
 ## 1. Contract
 
 - [x] 1.1 Specify the minimal provider-neutral client and secret-blind boundary
-- [ ] 1.2 Add the exported interface and contract tests
+- [x] 1.2 Add the exported interface and contract tests
 - [ ] 1.3 Regenerate SDK reference documentation
 
 ## 2. Verification
