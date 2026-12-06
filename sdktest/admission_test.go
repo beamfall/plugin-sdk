@@ -181,7 +181,7 @@ func TestAdmitRejectsPerGateClass(t *testing.T) {
 			name: "compat-range: registry SDK version is below the declared floor",
 			listing: func() sdktest.Listing {
 				l := admissibleListing(t)
-				l.Bundle.SDKFloor = "0.5.0"
+				l.Bundle.SDKFloor = "0.6.0"
 				l.Bundle.SDKCeiling = "0.6.0"
 				return l
 			},

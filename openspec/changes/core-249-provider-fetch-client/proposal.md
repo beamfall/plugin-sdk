@@ -31,6 +31,5 @@ origin, credential reference, credential value, or assembled URL.
 
 This is an additive source-compatible contract. Core and plugin drafts may implement the exact Go
 method shape independently, but a plugin may name the SDK interface directly only after the SDK is
-reviewed, tagged and pinned under the repositories' release policy. The release follow-up must
-first repair the current main/version identity mismatch; the immutable `v0.5.0` tag is never moved
-or recreated.
+reviewed, tagged and pinned under the repositories' release policy. The reviewed candidate repairs
+the source identity as `v0.5.1`; the immutable `v0.5.0` tag is never moved or recreated.
