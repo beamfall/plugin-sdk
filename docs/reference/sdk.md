@@ -126,7 +126,7 @@ const MediaSubtitleSeparator = " · "
 MediaSubtitleSeparator joins the rendered segments of a MediaSubtitle.
 
 ```go
-const Version = "0.4.7"
+const Version = "0.5.1"
 ```
 
 Version is the exact SDK semver identity embedded by a Core build.
@@ -2444,6 +2444,18 @@ type ProvenanceNotice struct {
 ```
 
 ProvenanceNotice binds a license, model-card, dataset-card, NOTICE or other attribution artifact by a safe display filename and exact digest. Core owns the corresponding bytes in its provenance record keyed by component digest.
+
+## type ProviderFetchClient
+
+```go
+type ProviderFetchClient interface {
+	FetchProviderDocument(ctx context.Context, purpose string, parameters map[string]string) ([]byte, error)
+}
+```
+
+ProviderFetchClient is an opaque, host-issued client for one provider capability. A plugin selects only a host-declared purpose and bounded non-secret parameters; it never receives the capability bearer, provider origin, request path, credentials, secret references, transport request or receipt.
+
+Implementations must honor ctx, must not mutate or retain parameters, and must return no response bytes on failure. They own request validation, secret resolution, egress and peer policy, redirects, response limits, successful-response authority-reflection checks, admission, revocation, receipt validation and secret-blind diagnostics. An implementation must fail closed rather than fall back to a raw URL or plugin-owned transport.
 
 ## type ProviderRequirement
 

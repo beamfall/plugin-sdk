@@ -45,7 +45,7 @@ for predicate comparisons and scalar mappings.
 A plugin is its own Go module. Require the SDK by tag:
 
 ```sh
-go get github.com/beamfall/plugin-sdk@v0.4.7
+go get github.com/beamfall/plugin-sdk@v0.5.1
 ```
 
 Declare a `Bundle` and implement the scan seam. This is a complete plugin for home video clips
@@ -67,8 +67,8 @@ import (
 var Bundle = sdk.Bundle{
 	ID:           "clips",
 	Version:      "0.1.0",
-	SDKFloor:     "0.4.7",
-	SDKCeiling:   "0.4.7",
+	SDKFloor:     "0.5.1",
+	SDKCeiling:   "0.5.1",
 	DisplayName:  sdk.L("Home Clips"),
 	MediaLabel:   sdk.L("Clip"),
 	MediaClasses: []string{"video"},

@@ -1,9 +1,18 @@
 # Changelog
 
-## Unreleased
+## v0.5.1
 
-The next release is a minor, v0.5.0, for the live source seam below. `Version` stays at the 0.4.7
-compatibility identity.
+This patch repairs the embedded SDK identity after immutable `v0.5.0` shipped
+the live-source seam while still reporting `0.4.7`; `v0.5.0` is never moved or
+recreated. It also publishes the additive contracts already merged on `main`
+and the provider-fetch seam below under the next unused immutable tag.
+
+- CORE-249 adds the minimal `ProviderFetchClient` interface. A plugin selects
+  only a host-declared purpose and bounded non-secret parameters; the host
+  retains the capability bearer, origin, URL construction, credentials,
+  transport policy, successful-response authority-reflection checks, receipts
+  and revocation. The interface supplies no raw transport and activates no
+  provider.
 
 - CORE-202 adds `updateplan`, a pure offline resolver for already-authenticated,
   digest-bound plugin releases. It deterministically closes dependency ranges

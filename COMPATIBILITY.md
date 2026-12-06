@@ -1,7 +1,12 @@
 # Compatibility
 
-`github.com/beamfall/plugin-sdk` is pre-1.0. The current release is `v0.4.7`,
-cut from `main`. It adds `EntityKind.PluralDisplayName` (CORE-2820) on top of
+`github.com/beamfall/plugin-sdk` is pre-1.0. The `v0.5.1` release repairs the
+embedded release identity after immutable `v0.5.0` shipped the live-source
+provider seam while still reporting
+`const Version = "0.4.7"`. The `v0.5.0` tag is historical evidence and must
+never be moved or recreated.
+
+The `v0.4.7` line added `EntityKind.PluralDisplayName` (CORE-2820) on top of
 the `v0.4.6` `Bundle.Interop`, the `v0.4.5`
 container map artwork slots, display title and sibling relations, the `v0.4.4`
 entity map relation attributes, element filters and sort offsets, the `v0.4.3`
@@ -9,7 +14,8 @@ entity map relation attributes, element filters and sort offsets, the `v0.4.3`
 and the `v0.4.0` catalog index schema v2 break, all described below. The
 previous line, `v0.3.x`, lives on the `release/v0.3` branch (last release
 `v0.3.7`). The compatibility matrix records the first-party plugins re-released
-against `v0.4.7` (CORE-2820).
+against `v0.4.7` (CORE-2820); coordinated consumers of the live-source seam pin
+the immutable `v0.5.0` artifact.
 
 `const Version` in `bundle.go` is the source of truth for the SDK artifact's
 exact identity. Released source MUST match the release tag it ships under, and
@@ -47,14 +53,23 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
-## Unreleased: `square` artwork slot
+## v0.5.1: opaque provider fetch client
+
+An additive, source-compatible interface for CORE-249. `ProviderFetchClient`
+lets a plugin select a host-declared purpose with bounded non-secret
+parameters while Core retains the capability bearer, provider origin, request
+shape, credentials, secret references, transport policy and receipt. Reviewed
+consumers pin immutable `v0.5.1` exactly; no consumer may use a floating module
+revision or move or recreate `v0.5.0`.
+
+## v0.5.1: `square` artwork slot
 
 An additive, source-compatible change (CORE-0468). `ArtworkSlots()` gains `square`, a 1:1 slot
 for album and podcast cover art. ADR-0003 clients skip slots they do not know, so bundles that
-map `square` stay valid for older clients. It ships in the next release, whose `Version` must
-match its unused tag; adopting plugins pin that version.
+map `square` stay valid for older clients. It ships in `v0.5.1`; adopting plugins pin that
+version.
 
-## Unreleased: offline plugin update planning
+## v0.5.1: offline plugin update planning
 
 An additive package (CORE-202). `updateplan` resolves already-authenticated,
 digest-bound release metadata into a deterministic dependency-before-dependent
@@ -62,20 +77,21 @@ plan for an exact Core, SDK and platform target. It also validates typed child
 extension bindings against the parent's interface, permission and resource
 ceilings. The package performs no network, signature, filesystem, staging or
 activation work and does not change existing Bundle or catalogindex behavior.
-It ships in a future coordinated release whose `Version` matches its unused tag.
+It ships in `v0.5.1`; host activation remains a separate coordinated change.
 
-## Unreleased: asynchronous producer contracts
+## v0.5.1: asynchronous producer contracts
 
 An additive, source-compatible change (CORE-199). `ActionSpec.Producer`
 describes bounded staged-file inputs, provider resources and generated outputs;
 the runtime types carry opaque capabilities, resumable checkpoints, causation,
 digests and provenance. `publish-artifact` joins the closed permission
 vocabulary as high risk. Bundles that leave `Producer` nil validate unchanged.
-Bundles that use it require a coordinated SDK/Core release implementing the
-staging and server-retained publication support; older hosts reject the unknown permission
-and descriptor rather than granting a broader fallback. Duplicate entries in
-the existing `ActionSpec.RequiredPermissions` slice remain accepted for source
-and validation compatibility; permission checks treat them idempotently.
+The contract ships in `v0.5.1`. Bundles that use it require a coordinated Core
+release implementing the staging and server-retained publication support;
+older hosts reject the unknown permission and descriptor rather than granting
+a broader fallback. Duplicate entries in the existing
+`ActionSpec.RequiredPermissions` slice remain accepted for source and
+validation compatibility; permission checks treat them idempotently.
 
 ## v0.4.7: EntityKind.PluralDisplayName
 
