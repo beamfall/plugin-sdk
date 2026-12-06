@@ -12,6 +12,9 @@
 
 ## 3. Coordinated release
 
-- [ ] 3.1 Set the next unused SDK identity only after review
-- [ ] 3.2 Publish an immutable tag; do not move an existing tag
-- [ ] 3.3 Replace structural consumer seams with the tagged SDK interface and exact pins
+- [ ] 3.1 Repair main's source/version identity mismatch without moving or recreating immutable
+  `v0.5.0`
+- [ ] 3.2 Set the next unused SDK identity after review (expected `v0.5.1`, after remote tag check)
+- [ ] 3.3 Publish that new immutable tag only after the candidate gate passes
+- [ ] 3.4 Replace structural consumer seams with the tagged SDK interface, Core compile assertion
+  and exact Core/Live TV pins

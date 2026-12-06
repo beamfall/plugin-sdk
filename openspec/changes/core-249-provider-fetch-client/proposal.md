@@ -13,7 +13,8 @@ origin, credential reference, credential value, or assembled URL.
 
 - Add the minimal `ProviderFetchClient` interface for a host-issued scoped client.
 - Keep purposes opaque and parameters non-secret; the host remains responsible for schema,
-  egress, secret resolution, admission, receipt validation, redaction and revocation.
+  egress, secret resolution, admission, successful-response secret/origin reflection checks,
+  receipt validation, redaction and revocation.
 - Return only a document or a fixed host error. The SDK does not expose Core's capability identity,
   binding, origin commitment, transport request, schema, secret references, or receipts.
 - Stage adoption structurally until this additive API receives independent review and a new SDK
@@ -30,4 +31,6 @@ origin, credential reference, credential value, or assembled URL.
 
 This is an additive source-compatible contract. Core and plugin drafts may implement the exact Go
 method shape independently, but a plugin may name the SDK interface directly only after the SDK is
-reviewed, tagged and pinned under the repositories' release policy.
+reviewed, tagged and pinned under the repositories' release policy. The release follow-up must
+first repair the current main/version identity mismatch; the immutable `v0.5.0` tag is never moved
+or recreated.

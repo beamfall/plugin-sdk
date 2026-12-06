@@ -1,7 +1,13 @@
 # Compatibility
 
-`github.com/beamfall/plugin-sdk` is pre-1.0. The current release is `v0.4.7`,
-cut from `main`. It adds `EntityKind.PluralDisplayName` (CORE-2820) on top of
+`github.com/beamfall/plugin-sdk` is pre-1.0. The latest immutable release is
+`v0.5.0`, which added the live-source provider seam. Current `main` still
+reports `const Version = "0.4.7"`; that identity mismatch is a release blocker,
+not permission to move or recreate `v0.5.0`. A reviewed release follow-up must
+reconcile the source identity and cut the next unused immutable tag (expected
+`v0.5.1` after a remote tag check).
+
+The `v0.4.7` line added `EntityKind.PluralDisplayName` (CORE-2820) on top of
 the `v0.4.6` `Bundle.Interop`, the `v0.4.5`
 container map artwork slots, display title and sibling relations, the `v0.4.4`
 entity map relation attributes, element filters and sort offsets, the `v0.4.3`
@@ -9,7 +15,8 @@ entity map relation attributes, element filters and sort offsets, the `v0.4.3`
 and the `v0.4.0` catalog index schema v2 break, all described below. The
 previous line, `v0.3.x`, lives on the `release/v0.3` branch (last release
 `v0.3.7`). The compatibility matrix records the first-party plugins re-released
-against `v0.4.7` (CORE-2820).
+against `v0.4.7` (CORE-2820); coordinated consumers of the live-source seam pin
+the immutable `v0.5.0` artifact.
 
 `const Version` in `bundle.go` is the source of truth for the SDK artifact's
 exact identity. Released source MUST match the release tag it ships under, and
@@ -55,6 +62,8 @@ parameters while Core retains the capability bearer, provider origin, request
 shape, credentials, secret references, transport policy and receipt. It will
 ship only after independent review under the next unused immutable SDK tag;
 consumer drafts use the exact structural method shape until that tag exists.
+The release follow-up must repair the main/version mismatch and is expected to
+cut `v0.5.1`; it must never move or recreate `v0.5.0`.
 
 ## Unreleased: `square` artwork slot
 

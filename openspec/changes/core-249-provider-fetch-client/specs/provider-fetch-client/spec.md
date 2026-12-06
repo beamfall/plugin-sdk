@@ -10,8 +10,8 @@ reference, resolved secret, transport request, schema or receipt.
 #### Scenario: Plugin requests a declared document
 
 - **WHEN** a plugin selects a host-declared purpose with its allowed non-secret parameters
-- **THEN** the host may return that purpose's bounded document without disclosing request authority
-  or credential material
+- **THEN** the host may return that purpose's bounded document only after rejecting successful
+  response bytes that reflect request authority, the provider origin or credential material
 
 #### Scenario: Plugin supplies undeclared request material
 
@@ -24,6 +24,12 @@ reference, resolved secret, transport request, schema or receipt.
 The client implementation SHALL honor caller cancellation and preserve the host's exact secret,
 egress, peer, redirect, content, byte, time, concurrency, rate, revocation and receipt-validation
 policy. Plugins SHALL NOT receive a fallback raw transport or open a network connection themselves.
+
+#### Scenario: Successful response echoes provider origin
+
+- **WHEN** a 2xx provider response contains the bound origin, including an escaped structured field
+  such as an Xtream-compatible `server_info.url`
+- **THEN** the host rejects the whole response before returning any bytes to the plugin
 
 #### Scenario: Structured transport is unavailable
 
