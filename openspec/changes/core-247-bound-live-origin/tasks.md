@@ -1,13 +1,14 @@
 ## 1. SDK contract
 
-- [ ] Add bounded `PeerBindingID` and origin-form `RequestTarget` fields to `LiveOrigin`.
-- [ ] Require exactly one public-URL or bound-peer route and retain header validation/redaction.
-- [ ] Reject hostile request-target and binding-ID shapes with table and fuzz tests.
-- [ ] Regenerate SDK reference and LLM documentation.
+- [x] Add bounded `PeerBindingID` and origin-form `RequestTarget` fields to `LiveOrigin`.
+- [x] Require exactly one public-URL or bound-peer route and retain header validation/redaction.
+- [x] Reject hostile request-target and binding-ID shapes with table and fuzz tests.
+- [x] Regenerate SDK reference and LLM documentation.
 
 ## 2. Validation
 
-- [ ] Run focused tests, fuzz smoke, `go test ./...`, Corvint affected selection and
+- [x] Run focused tests, fuzz smoke, `go test ./...` and Corvint affected selection.
+- [ ] Run the complete
   `script/gate.sh`.
 - [ ] Keep the pull request draft until independent security review.
 

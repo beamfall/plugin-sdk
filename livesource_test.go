@@ -186,6 +186,7 @@ func TestLiveSourceValidate(t *testing.T) {
 
 func TestLiveOriginValidate(t *testing.T) {
 	const secret = "s3cr3t-token"
+	const binding = "0123456789abcdefABCDEF"
 	const u = "https://origin.example/f"
 	hdr := func(name, value string) []OriginHeader { return []OriginHeader{{Name: name, Value: value}} }
 	tooMany := make([]OriginHeader, MaxOriginHeaders+1)
@@ -206,7 +207,39 @@ func TestLiveOriginValidate(t *testing.T) {
 		{"value with tab", LiveOrigin{URL: u, Headers: hdr("X-Api-Key", "a\tb"+secret)}, true},
 		{"empty value", LiveOrigin{URL: u, Headers: hdr("X-Empty", "")}, true},
 		{"headers at max", LiveOrigin{URL: u, Headers: tooMany[:MaxOriginHeaders]}, true},
+		{"bound peer", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1"}, true},
+		{"bound peer query", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?profile=heavy", Headers: hdr("User-Agent", "Beamfall")}, true},
 		{"empty", LiveOrigin{}, false},
+		{"ambiguous route", LiveOrigin{URL: u, PeerBindingID: binding, RequestTarget: "/auto/v7.1"}, false},
+		{"bound missing ID", LiveOrigin{RequestTarget: "/auto/v7.1"}, false},
+		{"bound missing target", LiveOrigin{PeerBindingID: binding}, false},
+		{"short binding ID", LiveOrigin{PeerBindingID: "too-short", RequestTarget: "/auto/v7.1"}, false},
+		{"binding punctuation", LiveOrigin{PeerBindingID: "0123456789abcdefABC!EF", RequestTarget: "/auto/v7.1"}, false},
+		{"network path", LiveOrigin{PeerBindingID: binding, RequestTarget: "//attacker.example/stream"}, false},
+		{"absolute target", LiveOrigin{PeerBindingID: binding, RequestTarget: "http://attacker.example/stream"}, false},
+		{"target fragment", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1#other"}, false},
+		{"target backslash", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto\\peer"}, false},
+		{"encoded slash", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto%2fv7.1"}, false},
+		{"encoded backslash", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto%5cv7.1"}, false},
+		{"encoded dot segment", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/%2e%2e/admin"}, false},
+		{"nested encoded traversal", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/%252e%252e/admin"}, false},
+		{"nested encoded slash", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto%252fv7.1"}, false},
+		{"encoded control", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?x=%0d"}, false},
+		{"malformed percent", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/%zz"}, false},
+		{"encoded invalid UTF-8 path", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/%ff"}, false},
+		{"encoded invalid UTF-8 query", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?name=%ff"}, false},
+		{"query access token", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?access_token=" + secret}, false},
+		{"query client secret", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?clientSecret=" + secret}, false},
+		{"query API key", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?x-api-key=" + secret}, false},
+		{"TVHeadend query ticket", LiveOrigin{PeerBindingID: binding, RequestTarget: "/stream/channel/42?ticket=" + secret}, false},
+		{"query session ID", LiveOrigin{PeerBindingID: binding, RequestTarget: "/stream/channel/42?sessionId=" + secret}, false},
+		{"query JWT", LiveOrigin{PeerBindingID: binding, RequestTarget: "/stream/channel/42?jwt=" + secret}, false},
+		{"query short signature", LiveOrigin{PeerBindingID: binding, RequestTarget: "/stream/channel/42?sig=" + secret}, false},
+		{"query short password", LiveOrigin{PeerBindingID: binding, RequestTarget: "/stream/channel/42?pwd=" + secret}, false},
+		{"path ticket carrier", LiveOrigin{PeerBindingID: binding, RequestTarget: "/stream/ticket/" + secret}, false},
+		{"path session carrier", LiveOrigin{PeerBindingID: binding, RequestTarget: "/stream/session/" + secret}, false},
+		{"benign query fragment", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?monkey=one&tokenizer=two"}, true},
+		{"benign expanded fragments", LiveOrigin{PeerBindingID: binding, RequestTarget: "/tickets/sessionize?jwidth=one&signal=two&pwdless=three"}, true},
 		{"relative", LiveOrigin{URL: "/feed/" + secret}, false},
 		{"rtsp", LiveOrigin{URL: "rtsp://origin.example/" + secret}, false},
 		{"file", LiveOrigin{URL: "file:///etc/" + secret}, false},
@@ -243,7 +276,10 @@ func TestLiveOriginValidate(t *testing.T) {
 			continue
 		}
 		msg := err.Error()
-		if strings.Contains(msg, secret) || (tc.origin.URL != "" && strings.Contains(msg, tc.origin.URL)) {
+		if strings.Contains(msg, secret) ||
+			(tc.origin.URL != "" && strings.Contains(msg, tc.origin.URL)) ||
+			(tc.origin.PeerBindingID != "" && strings.Contains(msg, tc.origin.PeerBindingID)) ||
+			(tc.origin.RequestTarget != "" && strings.Contains(msg, tc.origin.RequestTarget)) {
 			t.Errorf("%s: error %q leaks the origin", tc.name, msg)
 		}
 	}
@@ -257,6 +293,7 @@ func TestLiveOriginFormatRedacts(t *testing.T) {
 	origins := []LiveOrigin{
 		{URL: url},
 		{URL: url, Headers: []OriginHeader{{"Authorization", "Bearer s3cr3t"}, {"User-Agent", "VLC/3.0"}}},
+		{PeerBindingID: "0123456789abcdefABCDEF", RequestTarget: "/private/pass/7.ts", Headers: []OriginHeader{{"Authorization", "Bearer s3cr3t"}}},
 	}
 	type holder struct {
 		Origin LiveOrigin
@@ -297,6 +334,48 @@ func TestLiveOriginFormatRedacts(t *testing.T) {
 	if want := `{"URL":"[redacted]","Headers":[{"Name":"Authorization","Value":"[redacted]"},{"Name":"User-Agent","Value":"[redacted]"}]}`; string(data) != want {
 		t.Errorf("json = %s, want %s", data, want)
 	}
+	data, _ = json.Marshal(origins[2])
+	if want := `{"PeerBindingID":"[redacted]","RequestTarget":"[redacted]","Headers":[{"Name":"Authorization","Value":"[redacted]"}]}`; string(data) != want {
+		t.Errorf("bound json = %s, want %s", data, want)
+	}
+}
+
+func TestValidPeerBindingID(t *testing.T) {
+	cases := map[string]bool{
+		"0123456789abcdefABCDEF":                     true,
+		strings.Repeat("x", MaxPeerBindingIDBytes):   true,
+		strings.Repeat("x", MinPeerBindingIDBytes-1): false,
+		strings.Repeat("x", MaxPeerBindingIDBytes+1): false,
+		"0123456789abcdefABC EF":                     false,
+		"0123456789abcdefABC/EF":                     false,
+		"０１２３４５６７８９abcdefABCDEF":                     false,
+	}
+	for id, want := range cases {
+		if got := ValidPeerBindingID(id); got != want {
+			t.Errorf("ValidPeerBindingID(%q) = %v, want %v", id, got, want)
+		}
+	}
+}
+
+func FuzzValidLiveRequestTarget(f *testing.F) {
+	for _, seed := range []string{
+		"/auto/v7.1",
+		"//attacker.example/stream",
+		"/auto/%2e%2e/admin",
+		"/auto/v7.1?access_token=secret",
+		"/auto/v7.1?monkey=one",
+		"/bad/%zz",
+		"/bad/\x00",
+		"/bad/\xff",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, target string) {
+		first := ValidLiveRequestTarget(target)
+		if second := ValidLiveRequestTarget(target); second != first {
+			t.Fatalf("ValidLiveRequestTarget(%q) changed from %v to %v", target, first, second)
+		}
+	})
 }
 
 // TestExportedIdentifiersCarryNoDomainWords keeps the SDK on the ADR-0244

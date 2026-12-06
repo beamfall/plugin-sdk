@@ -14,12 +14,17 @@ eventual stream socket. A tuner connector must not gain general LAN SSRF authori
 
 - `LiveOrigin` gains an optional host-issued `PeerBindingID` plus an origin-form `RequestTarget`.
   A provider chooses exactly one route: the existing absolute public `URL`, or both bound fields.
-- Bound fields are pure data. They do not carry a hostname, IP, interface, scheme, authority,
-  redirect policy or credential. Core resolves the opaque binding under its own scoped enrollment
-  store and owns every network operation.
+- Bound fields are pure data. They do not carry a hostname, IP, interface, scheme, authority or
+  redirect policy. Known credential-carrier names are rejected, but syntax cannot prove that an
+  arbitrary path/query value is not secret; providers must use redacted headers and Core's binding
+  policy is authoritative. Core resolves the opaque binding under its own scoped enrollment
+  store, requires the target to match the binding's host-owned method/path/query policy, and owns
+  every network operation. A binding for a stream route cannot reach device-management routes.
 - SDK validation bounds and canonicalizes the opaque ID and request target, refusing absolute and
   network-path forms, fragments, backslashes, controls, dot/path separator encodings and
-  credential-like query keys. Existing header bounds and redaction apply to both routes.
+  recognized credential-carrier path/query names, including ticket/session/JWT/signature/password
+  families. Nested percent encoding is refused rather than delegated to a device that might decode
+  twice. Existing header bounds and redaction apply to both routes.
 - Core #247 separately owns enrollment scope, actual-socket peer and identity verification,
   revocation, cancellation, resource bounds and hostile integration tests.
 
