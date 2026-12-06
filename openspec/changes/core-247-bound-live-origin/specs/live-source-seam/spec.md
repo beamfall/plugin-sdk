@@ -1,0 +1,87 @@
+# live-source-seam Delta Specification
+
+## ADDED Requirements
+
+### Requirement: A live origin can name a host-enrolled peer binding
+
+`LiveOrigin` SHALL select exactly one route. A public route SHALL contain an absolute HTTP(S) URL
+and no bound-peer fields. A bound route SHALL contain no URL and SHALL contain both a valid opaque
+host-issued peer-binding identifier and a valid origin-form request target. Headers SHALL retain the
+same limits, reserved-name refusal and secret redaction for either route.
+
+#### Scenario: Existing public origin
+
+- **WHEN** a provider returns an HTTPS URL and no bound-peer fields
+- **THEN** SDK validation accepts it exactly as before
+
+#### Scenario: Enrolled peer origin
+
+- **WHEN** a provider returns a valid host-issued peer-binding ID and `/auto/v7.1` request target
+  with no URL
+- **THEN** SDK validation accepts the pure-data origin for a capable host to open
+
+#### Scenario: Ambiguous or incomplete route
+
+- **WHEN** an origin contains both a URL and a bound field, or only one bound field
+- **THEN** SDK validation refuses it without exposing the URL, target, binding ID or header values
+
+### Requirement: The host owns bound-peer authority
+
+Bound-origin SDK fields SHALL be pure data and SHALL NOT grant a plugin control of DNS, scheme,
+authority, IP address, port, interface, redirect or proxy behavior. A host that does not implement
+bound-peer opening SHALL refuse the bound route without falling back to discovery or a provider URL.
+
+#### Scenario: Host lacks the bound-peer capability
+
+- **WHEN** a provider returns a valid bound origin to a host without the capability
+- **THEN** the host refuses the tune without resolving, discovering or dialing a peer
+
+### Requirement: Bound live-origin request targets cannot select network authority
+
+A bound `RequestTarget` SHALL be an origin-form HTTP request target of at most 2048 bytes beginning
+with one `/`. It SHALL contain no scheme, authority, user information, fragment, backslash, raw or
+percent-encoded control, encoded path separator, encoded dot segment or credential-like query key.
+The SDK SHALL reject malformed percent encoding and invalid UTF-8.
+
+#### Scenario: Network-path and absolute targets
+
+- **WHEN** a provider returns `//other-host/stream` or an absolute URL as the request target
+- **THEN** validation refuses it before Core can attach a binding or credential
+
+#### Scenario: Encoded traversal or credential
+
+- **WHEN** a request target contains encoded slash/backslash/dot traversal, a fragment, or a query
+  key such as `access_token`, `client_secret` or `x-api-key`
+- **THEN** validation refuses it without including the target in the error
+
+### Requirement: Peer binding identifiers are opaque bounded references
+
+A `PeerBindingID` SHALL be a bounded opaque ASCII token suitable only as a reference to a
+host-owned enrollment. Possession of the identifier SHALL NOT itself authorize an open.
+
+#### Scenario: Malformed binding identifier
+
+- **WHEN** a binding identifier is empty, too long, too short, contains whitespace or contains
+  punctuation outside the closed token alphabet
+- **THEN** SDK validation refuses it without including the identifier in the error
+
+### Requirement: Peer binding is verified on the actual stream connection
+
+Before sending a request or credential for a bound live origin, Core SHALL verify that the actual
+connected socket and its stream-time device identity satisfy the current server-, plugin-,
+Library- and enrolled-device-scoped binding. Discovery-time DNS, an advertised device ID and peer
+IP equality alone SHALL NOT be treated as stream-time device identity. A mismatch, stale epoch,
+revocation, scope change or unavailable verifier SHALL fail closed without URL fallback.
+
+#### Scenario: DNS rebinding or peer substitution
+
+- **WHEN** discovery or DNS later names a different peer, or the dial returns a different remote
+  address, port, interface, address family or cryptographic identity
+- **THEN** Core closes the connection before request headers or credentials are sent
+
+#### Scenario: Plain port-5004 stream lacks identity proof
+
+- **WHEN** a tuner protocol cannot bind its discovered device identity to the actual plaintext
+  stream connection
+- **THEN** the tuner connector remains disabled until an explicitly reviewed stream-time identity
+  policy exists and passes hostile integration tests
