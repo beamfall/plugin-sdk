@@ -20,6 +20,13 @@ const (
 	MaxScheduleWindow = 14*24*time.Hour + 6*time.Hour
 	// MaxOriginHeaders caps LiveOrigin.Headers.
 	MaxOriginHeaders = 16
+	// MinPeerBindingIDBytes is the shortest opaque host-issued peer-binding
+	// identifier. Twenty-two base64url characters can carry 128 random bits.
+	MinPeerBindingIDBytes = 22
+	// MaxPeerBindingIDBytes caps a LiveOrigin.PeerBindingID.
+	MaxPeerBindingIDBytes = 128
+	// MaxLiveRequestTargetBytes caps a LiveOrigin.RequestTarget.
+	MaxLiveRequestTargetBytes = 2048
 )
 ```
 
@@ -569,6 +576,14 @@ func ValidHintKey(key string) bool
 
 ValidHintKey reports whether key contains between 1 and 32 ASCII lowercase letters, digits, or underscores.
 
+## func ValidLiveRequestTarget
+
+```go
+func ValidLiveRequestTarget(target string) bool
+```
+
+ValidLiveRequestTarget reports whether target is a bounded origin-form HTTP request target that cannot choose network authority and does not use a recognized credential-carrier name. Syntax cannot prove that an arbitrary value is not secret; Core must also enforce the binding's target policy.
+
 ## func ValidLiveSourceKey
 
 ```go
@@ -592,6 +607,14 @@ func ValidParseHintSource(s ParseHintSource) bool
 ```
 
 ValidParseHintSource reports whether s is a legal non-empty HintSource.
+
+## func ValidPeerBindingID
+
+```go
+func ValidPeerBindingID(id string) bool
+```
+
+ValidPeerBindingID reports whether id is a bounded opaque ASCII reference a host can issue for an enrolled peer. Possession of an ID never authorizes an open; Core binds it to the server, plugin, Library and enrolled device.
 
 ## func ValidProviderIDKey
 
@@ -1791,8 +1814,20 @@ LibraryDefaults are the creation-time defaults for plugin-bound Libraries.
 ```go
 type LiveOrigin struct {
 	// URL is the absolute http or https address of the feed. It must not
-	// carry user information; send credentials in a header.
+	// carry user information; send credentials in a header. URL is mutually
+	// exclusive with PeerBindingID and RequestTarget.
 	URL string
+	// PeerBindingID is an opaque identifier Core issued while enrolling a
+	// LAN peer. It is a reference, never an authorization credential. The SDK
+	// validates only its shape; Core must require an unguessable, resolvable ID
+	// issued in the calling server, plugin, Library and device scope. A bound
+	// origin sets PeerBindingID and RequestTarget and leaves URL empty.
+	PeerBindingID string
+	// RequestTarget is the origin-form HTTP target Core sends only after the
+	// actual stream connection satisfies PeerBindingID and the target matches
+	// that binding's host-owned method/path/query policy. It cannot select a
+	// scheme, authority, address, port, interface, redirect or proxy.
+	RequestTarget string
 	// Headers are request headers core sends to the origin, in order, such
 	// as Authorization, User-Agent or Referer. At most MaxOriginHeaders.
 	Headers []OriginHeader
@@ -1839,7 +1874,7 @@ String describes o with the URL and header values redacted. Header names are kep
 func (o LiveOrigin) Validate() error
 ```
 
-Validate reports whether core can open o. The URL must be an absolute http or https URL with a host and no user information. There may be at most MaxOriginHeaders headers; each Name must be a header-name token that is not refused (see OriginHeader.Name), and each Value must be free of control characters other than tab. Errors wrap ErrInvalidLiveOrigin, identify a header by its position, and never contain the URL or a header value.
+Validate reports whether core can open o. An origin selects exactly one route: an absolute HTTP(S) URL, or a valid PeerBindingID plus RequestTarget. There may be at most MaxOriginHeaders headers; each Name must be a header-name token that is not refused (see OriginHeader.Name), and each Value must be free of control characters other than tab. Errors wrap ErrInvalidLiveOrigin, identify a header by its position, and never contain the URL, peer-binding identifier, request target or a header value.
 
 ## type LiveSource
 
