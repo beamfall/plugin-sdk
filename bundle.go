@@ -239,6 +239,10 @@ type Bundle struct {
 	// Extends binds this child plugin to one extension point on a parent
 	// plugin. A bundle declaring Extends must not declare ExtensionPoints.
 	Extends *ExtensionBindingSpec `json:",omitempty"`
+	// Surfaces declares optional host-rendered declarative template bindings
+	// across fixed placements (core-204). Plugins supply bounded data only,
+	// never HTML, scripts, styles, or custom views.
+	Surfaces []SurfaceSpec `json:",omitempty"`
 }
 
 // PartyTerms names the parts of core's generic party session (ADR-0237) for

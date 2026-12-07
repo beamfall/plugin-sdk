@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -185,6 +184,9 @@ func ValidateBundle(bundle Bundle) error {
 		}
 		configFields[field.Name] = true
 	}
+	if err := validateConfigFieldVisibility(bundle.ID, "config field", bundle.ConfigFields); err != nil {
+		return err
+	}
 
 	permissionKinds := map[string]bool{}
 	for _, permission := range bundle.Permissions {
@@ -256,6 +258,9 @@ func ValidateBundle(bundle Bundle) error {
 				return fmt.Errorf("plugin %s: action %q declares duplicate input field %q", bundle.ID, action.ID, field.Name)
 			}
 			inputFields[field.Name] = true
+		}
+		if err := validateConfigFieldVisibility(bundle.ID, "action "+action.ID+" input field", action.InputFields); err != nil {
+			return err
 		}
 		if action.Producer != nil {
 			if action.Risk != "high" {
@@ -532,6 +537,15 @@ func ValidateBundle(bundle Bundle) error {
 			}
 			if err := validateLocaleString(section.Title); err != nil {
 				return fmt.Errorf("plugin %s: section %q title: %w", bundle.ID, section.ID, err)
+			}
+			if err := validateLocaleString(section.Subtitle); err != nil {
+				return fmt.Errorf("plugin %s: section %q subtitle: %w", bundle.ID, section.ID, err)
+			}
+			if section.CardStyle != "" && !slices.Contains(CardStyles(), section.CardStyle) {
+				return fmt.Errorf("plugin %s: section %q uses unknown card style %q", bundle.ID, section.ID, section.CardStyle)
+			}
+			if section.Limit < 0 || section.Limit > 100 {
+				return fmt.Errorf("plugin %s: section %q limit %d must be in [0, 100]", bundle.ID, section.ID, section.Limit)
 			}
 			if section.ArtworkSlot != "" && !slices.Contains(ArtworkSlots(), section.ArtworkSlot) {
 				return fmt.Errorf("plugin %s: section %q uses unknown artwork slot %q", bundle.ID, section.ID, section.ArtworkSlot)
@@ -978,6 +992,9 @@ func ValidateBundle(bundle Bundle) error {
 		return err
 	}
 	if err := validateBundleExtensions(bundle, permissionKinds); err != nil {
+		return err
+	}
+	if err := ValidateSurfaceSpecs(bundle.ID, bundle); err != nil {
 		return err
 	}
 	return validateLabelMaps(bundle)
@@ -1431,7 +1448,7 @@ func validateExtensionFields(pluginID ID, label string, fields []ConfigFieldSpec
 		}
 		seen[field.Name] = true
 	}
-	return nil
+	return validateConfigFieldVisibility(pluginID, label, fields)
 }
 
 func validateExtensionPermissions(pluginID ID, label string, perms []string, declared map[string]bool) error {
@@ -1694,6 +1711,54 @@ func validateConfigField(pluginID ID, label string, field ConfigFieldSpec) error
 	if err := validateLocaleString(field.Label); err != nil {
 		return fmt.Errorf("plugin %s: %s %q label: %w", pluginID, label, field.Name, err)
 	}
+	if err := validateLocaleString(field.Description); err != nil {
+		return fmt.Errorf("plugin %s: %s %q description: %w", pluginID, label, field.Name, err)
+	}
+	if field.Group != "" && !bundleSlugPattern.MatchString(field.Group) {
+		return fmt.Errorf("plugin %s: %s %q group %q must be a lowercase slug", pluginID, label, field.Name, field.Group)
+	}
+	seenScopes := map[string]bool{}
+	for _, scope := range field.Scopes {
+		if !slices.Contains(ConfigScopes(), scope) {
+			return fmt.Errorf("plugin %s: %s %q scope %q is not in {%s}", pluginID, label, field.Name, scope, strings.Join(ConfigScopes(), ", "))
+		}
+		if seenScopes[scope] {
+			return fmt.Errorf("plugin %s: %s %q duplicates scope %q", pluginID, label, field.Name, scope)
+		}
+		seenScopes[scope] = true
+	}
+	if field.Min != nil || field.Max != nil {
+		if field.Type != "number" {
+			return fmt.Errorf("plugin %s: %s %q min/max are only valid on number fields", pluginID, label, field.Name)
+		}
+		if field.Min != nil && (math.IsNaN(*field.Min) || math.IsInf(*field.Min, 0)) {
+			return fmt.Errorf("plugin %s: %s %q min must be a finite number", pluginID, label, field.Name)
+		}
+		if field.Max != nil && (math.IsNaN(*field.Max) || math.IsInf(*field.Max, 0)) {
+			return fmt.Errorf("plugin %s: %s %q max must be a finite number", pluginID, label, field.Name)
+		}
+		if field.Min != nil && field.Max != nil && *field.Min > *field.Max {
+			return fmt.Errorf("plugin %s: %s %q min %g exceeds max %g", pluginID, label, field.Name, *field.Min, *field.Max)
+		}
+	}
+	if field.Pattern != "" {
+		if field.Type != "text" {
+			return fmt.Errorf("plugin %s: %s %q pattern is only valid on text fields", pluginID, label, field.Name)
+		}
+		if len(field.Pattern) > 256 {
+			return fmt.Errorf("plugin %s: %s %q pattern exceeds 256 bytes", pluginID, label, field.Name)
+		}
+		if _, err := regexp.Compile(field.Pattern); err != nil {
+			return fmt.Errorf("plugin %s: %s %q pattern is invalid: %w", pluginID, label, field.Name, err)
+		}
+	}
+	if field.MaxLength < 0 || field.MaxLength > maxConfigFieldTextLength {
+		return fmt.Errorf("plugin %s: %s %q maxLength %d must be in [0, %d]", pluginID, label, field.Name, field.MaxLength, maxConfigFieldTextLength)
+	}
+	if field.MaxLength > 0 && field.Type != "text" && field.Type != "url" {
+		return fmt.Errorf("plugin %s: %s %q maxLength is only valid on text or url fields", pluginID, label, field.Name)
+	}
+
 	seenOptions := map[string]bool{}
 	for _, option := range field.Options {
 		if strings.TrimSpace(option.Value) == "" {
@@ -1702,7 +1767,7 @@ func validateConfigField(pluginID ID, label string, field ConfigFieldSpec) error
 		if seenOptions[option.Value] {
 			return fmt.Errorf("plugin %s: %s %q duplicate option %q", pluginID, label, field.Name, option.Value)
 		}
-		if err := validateConfigFieldValue(field.Type, option.Value); err != nil {
+		if err := validateFieldTypeSyntax(field.Type, option.Value); err != nil {
 			return fmt.Errorf("plugin %s: %s %q option %q invalid for type %q: %w", pluginID, label, field.Name, option.Value, field.Type, err)
 		}
 		seenOptions[option.Value] = true
@@ -1714,40 +1779,66 @@ func validateConfigField(pluginID ID, label string, field ConfigFieldSpec) error
 		}
 	}
 	if field.Default != "" {
-		if err := validateConfigFieldValue(field.Type, field.Default); err != nil {
+		if err := validateFieldTypeSyntax(field.Type, field.Default); err != nil {
 			return fmt.Errorf("plugin %s: %s %q default %q invalid for type %q: %w", pluginID, label, field.Name, field.Default, field.Type, err)
 		}
 		if len(field.Options) > 0 && !seenOptions[field.Default] {
 			return fmt.Errorf("plugin %s: %s %q default %q must match one of Options", pluginID, label, field.Name, field.Default)
 		}
+		if err := ValidateConfigFieldValue(field, field.Default); err != nil {
+			return fmt.Errorf("plugin %s: %s %q default %q invalid: %w", pluginID, label, field.Name, field.Default, err)
+		}
 	}
 	return nil
 }
 
-func validateConfigFieldValue(fieldType, raw string) error {
-	switch fieldType {
-	case "flag":
-		if raw != "true" && raw != "false" && raw != "1" && raw != "0" {
-			return fmt.Errorf("must be true, false, 1, or 0")
+func validateConfigFieldVisibility(pluginID ID, label string, fields []ConfigFieldSpec) error {
+	byName := make(map[string]ConfigFieldSpec, len(fields))
+	for _, field := range fields {
+		byName[field.Name] = field
+	}
+	for _, field := range fields {
+		if field.VisibleWhen == nil {
+			continue
 		}
-	case "number":
-		n, err := strconv.ParseFloat(raw, 64)
-		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
-			return fmt.Errorf("must be a finite number")
+		if field.VisibleWhen.Field == "" {
+			return fmt.Errorf("plugin %s: %s %q visibleWhen field is required", pluginID, label, field.Name)
 		}
-	case "date":
-		if _, ok := parseFilterTime(raw); !ok {
-			return fmt.Errorf("must be an RFC3339 timestamp or YYYY-MM-DD date")
+		if field.VisibleWhen.Field == field.Name {
+			return fmt.Errorf("plugin %s: %s %q visibleWhen cannot reference itself", pluginID, label, field.Name)
 		}
-	case "url":
-		parsed, err := url.Parse(raw)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return fmt.Errorf("must be an http or https URL")
+		target, ok := byName[field.VisibleWhen.Field]
+		if !ok {
+			return fmt.Errorf("plugin %s: %s %q visibleWhen references undeclared field %q", pluginID, label, field.Name, field.VisibleWhen.Field)
 		}
-	case "text":
+		if field.VisibleWhen.Equals != "" {
+			if err := validateFieldTypeSyntax(target.Type, field.VisibleWhen.Equals); err != nil {
+				return fmt.Errorf("plugin %s: %s %q visibleWhen equals %q invalid for %q (%s): %w", pluginID, label, field.Name, field.VisibleWhen.Equals, target.Name, target.Type, err)
+			}
+		}
+	}
+	state := make(map[string]uint8, len(fields))
+	var visit func(string) error
+	visit = func(name string) error {
+		switch state[name] {
+		case 1:
+			return fmt.Errorf("plugin %s: %s visibility cycle involving %q", pluginID, label, name)
+		case 2:
+			return nil
+		}
+		state[name] = 1
+		if f, ok := byName[name]; ok && f.VisibleWhen != nil {
+			if err := visit(f.VisibleWhen.Field); err != nil {
+				return err
+			}
+		}
+		state[name] = 2
 		return nil
-	default:
-		return fmt.Errorf("unknown field type %q", fieldType)
+	}
+	for _, field := range fields {
+		if err := visit(field.Name); err != nil {
+			return err
+		}
 	}
 	return nil
 }
