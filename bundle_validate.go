@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -122,14 +123,21 @@ func ValidateBundle(bundle Bundle) error {
 		if field.Searchable && field.Type != "text" {
 			return fmt.Errorf("plugin %s: media field %q is searchable but type %q, only text fields can be searchable", bundle.ID, field.Name, field.Type)
 		}
+		if field.Sensitive && field.Searchable {
+			return fmt.Errorf("plugin %s: media field %q cannot be both sensitive and searchable", bundle.ID, field.Name)
+		}
 	}
 	if err := validateScrobbleTarget(bundle, mediaFields); err != nil {
 		return err
 	}
 	lockableFields := map[string]bool{}
 	for _, key := range bundle.LockableMediaFields {
-		if _, err := classifyMediaFieldKey(key, mediaFields); err != nil {
+		route, err := classifyMediaFieldKey(key, mediaFields)
+		if err != nil {
 			return fmt.Errorf("plugin %s: lockable media field: %w", bundle.ID, err)
+		}
+		if route.CandidateSignal {
+			return fmt.Errorf("plugin %s: lockable media field %q is a candidate signal, not a lockable metadata field", bundle.ID, key)
 		}
 		if lockableFields[key] {
 			return fmt.Errorf("plugin %s: duplicate lockable media field %q", bundle.ID, key)
@@ -223,6 +231,9 @@ func ValidateBundle(bundle Bundle) error {
 		if err := validateLocaleString(action.Label); err != nil {
 			return fmt.Errorf("plugin %s: action %q label: %w", bundle.ID, action.ID, err)
 		}
+		if action.Icon != "" && !bundleSlugPattern.MatchString(action.Icon) {
+			return fmt.Errorf("plugin %s: action %q icon %q must be a lowercase slug", bundle.ID, action.ID, action.Icon)
+		}
 		if action.Risk != "" && !slices.Contains(ActionRiskLevels(), action.Risk) {
 			return fmt.Errorf("plugin %s: action %q risk %q is not in {%s}", bundle.ID, action.ID, action.Risk, strings.Join(ActionRiskLevels(), ", "))
 		}
@@ -230,6 +241,9 @@ func ValidateBundle(bundle Bundle) error {
 		for _, permission := range action.RequiredPermissions {
 			if !slices.Contains(PermissionKinds(), permission) {
 				return fmt.Errorf("plugin %s: action %q permission %q is not in {%s}", bundle.ID, action.ID, permission, strings.Join(PermissionKinds(), ", "))
+			}
+			if !permissionKinds[permission] {
+				return fmt.Errorf("plugin %s: action %q requires undeclared permission %q", bundle.ID, action.ID, permission)
 			}
 			actionPermissions[permission] = true
 		}
@@ -312,6 +326,9 @@ func ValidateBundle(bundle Bundle) error {
 			}
 			if field.Searchable && field.Type != "text" {
 				return fmt.Errorf("plugin %s: kind %q field %q is searchable but type %q, only text fields can be searchable", bundle.ID, kind.Name, field.Name, field.Type)
+			}
+			if field.Sensitive && field.Searchable {
+				return fmt.Errorf("plugin %s: kind %q field %q cannot be both sensitive and searchable", bundle.ID, kind.Name, field.Name)
 			}
 		}
 		kindSlots := map[string]bool{}
@@ -555,10 +572,15 @@ func ValidateBundle(bundle Bundle) error {
 			if len(section.PlaybackAffordances) > 0 && section.Kind != "playback-affordances" {
 				return fmt.Errorf("plugin %s: section %q declares playback affordances on kind %q, only playback-affordances sections take them", bundle.ID, section.ID, section.Kind)
 			}
+			seenAffordances := map[string]bool{}
 			for _, affordance := range section.PlaybackAffordances {
 				if !slices.Contains(PlaybackAffordances(), affordance) {
 					return fmt.Errorf("plugin %s: section %q playback affordance %q is not in {%s}", bundle.ID, section.ID, affordance, strings.Join(PlaybackAffordances(), ", "))
 				}
+				if seenAffordances[affordance] {
+					return fmt.Errorf("plugin %s: section %q duplicate playback affordance %q", bundle.ID, section.ID, affordance)
+				}
+				seenAffordances[affordance] = true
 			}
 			for _, option := range section.FilterOptions {
 				fieldType, declared := mediaFields[option.Field]
@@ -641,6 +663,12 @@ func ValidateBundle(bundle Bundle) error {
 		}
 		if !ValidateAuthStyle(scraper.AuthStyle) {
 			return fmt.Errorf("plugin %s: scraper %q uses unknown auth style %q (forms: %s)", bundle.ID, scraper.ID, scraper.AuthStyle, strings.Join(AuthStyleForms(), ", "))
+		}
+		if scraper.AuthRef != "" && !validAuthRef(scraper.AuthRef) {
+			return fmt.Errorf("plugin %s: scraper %q AuthRef %q must be a plain credential name", bundle.ID, scraper.ID, scraper.AuthRef)
+		}
+		if scraper.OptionalAuth && scraper.AuthRef == "" {
+			return fmt.Errorf("plugin %s: scraper %q declares OptionalAuth without an AuthRef", bundle.ID, scraper.ID)
 		}
 		if scraper.AuthStyle != "" && scraper.AuthRef == "" {
 			return fmt.Errorf("plugin %s: scraper %q declares auth style %q without an AuthRef", bundle.ID, scraper.ID, scraper.AuthStyle)
@@ -874,10 +902,15 @@ func ValidateBundle(bundle Bundle) error {
 		if len(importer.Categories) == 0 {
 			return fmt.Errorf("plugin %s: importer %q declares no data categories", bundle.ID, importer.ID)
 		}
+		seenCategories := map[string]bool{}
 		for _, category := range importer.Categories {
 			if !slices.Contains(ImportCategories(), category) {
 				return fmt.Errorf("plugin %s: importer %q declares unknown data category %q", bundle.ID, importer.ID, category)
 			}
+			if seenCategories[category] {
+				return fmt.Errorf("plugin %s: importer %q declares duplicate data category %q", bundle.ID, importer.ID, category)
+			}
+			seenCategories[category] = true
 		}
 		if !slices.Contains(InputForms(), importer.Input) {
 			return fmt.Errorf("plugin %s: importer %q uses unknown input form %q (forms: %s)", bundle.ID, importer.ID, importer.Input, strings.Join(InputForms(), ", "))
@@ -889,6 +922,9 @@ func ValidateBundle(bundle Bundle) error {
 		case "credentials":
 			if strings.TrimSpace(importer.CredentialRef) == "" {
 				return fmt.Errorf("plugin %s: importer %q uses input %q but declares no credentialRef", bundle.ID, importer.ID, importer.Input)
+			}
+			if !validAuthRef(importer.CredentialRef) {
+				return fmt.Errorf("plugin %s: importer %q credentialRef %q must be a plain credential name", bundle.ID, importer.ID, importer.CredentialRef)
 			}
 		case "export-file":
 			if strings.TrimSpace(importer.CredentialRef) != "" {
@@ -1666,6 +1702,9 @@ func validateConfigField(pluginID ID, label string, field ConfigFieldSpec) error
 		if seenOptions[option.Value] {
 			return fmt.Errorf("plugin %s: %s %q duplicate option %q", pluginID, label, field.Name, option.Value)
 		}
+		if err := validateConfigFieldValue(field.Type, option.Value); err != nil {
+			return fmt.Errorf("plugin %s: %s %q option %q invalid for type %q: %w", pluginID, label, field.Name, option.Value, field.Type, err)
+		}
 		seenOptions[option.Value] = true
 		if strings.TrimSpace(option.Label.Resolve("")) == "" {
 			return fmt.Errorf("plugin %s: %s %q option %q label is required", pluginID, label, field.Name, option.Value)
@@ -1673,6 +1712,42 @@ func validateConfigField(pluginID ID, label string, field ConfigFieldSpec) error
 		if err := validateLocaleString(option.Label); err != nil {
 			return fmt.Errorf("plugin %s: %s %q option %q label: %w", pluginID, label, field.Name, option.Value, err)
 		}
+	}
+	if field.Default != "" {
+		if err := validateConfigFieldValue(field.Type, field.Default); err != nil {
+			return fmt.Errorf("plugin %s: %s %q default %q invalid for type %q: %w", pluginID, label, field.Name, field.Default, field.Type, err)
+		}
+		if len(field.Options) > 0 && !seenOptions[field.Default] {
+			return fmt.Errorf("plugin %s: %s %q default %q must match one of Options", pluginID, label, field.Name, field.Default)
+		}
+	}
+	return nil
+}
+
+func validateConfigFieldValue(fieldType, raw string) error {
+	switch fieldType {
+	case "flag":
+		if raw != "true" && raw != "false" && raw != "1" && raw != "0" {
+			return fmt.Errorf("must be true, false, 1, or 0")
+		}
+	case "number":
+		n, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+			return fmt.Errorf("must be a finite number")
+		}
+	case "date":
+		if _, ok := parseFilterTime(raw); !ok {
+			return fmt.Errorf("must be an RFC3339 timestamp or YYYY-MM-DD date")
+		}
+	case "url":
+		parsed, err := url.Parse(raw)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return fmt.Errorf("must be an http or https URL")
+		}
+	case "text":
+		return nil
+	default:
+		return fmt.Errorf("unknown field type %q", fieldType)
 	}
 	return nil
 }
@@ -2077,6 +2152,9 @@ func validateImpliedMediaFields(pluginID ID, scraper ScraperSpec, mediaFields ma
 		if route.Builtin {
 			return fmt.Errorf("plugin %s: scraper %q implies built-in field %q; only plugin media fields (%s<name>) are implied", pluginID, scraper.ID, key, MediaFieldKeyPrefix)
 		}
+		if route.CandidateSignal {
+			return fmt.Errorf("plugin %s: scraper %q implies candidate signal %q; only plugin media fields (%s<name>) are implied", pluginID, scraper.ID, key, MediaFieldKeyPrefix)
+		}
 		if route.Type != "text" {
 			return fmt.Errorf("plugin %s: scraper %q implies media field %q of type %q, only text fields can be implied", pluginID, scraper.ID, route.MediaField, route.Type)
 		}
@@ -2112,6 +2190,11 @@ func validateLocalFileScraper(pluginID ID, scraper ScraperSpec) error {
 		return fmt.Errorf("plugin %s: scraper %q is a local-file kind %q and must not declare entity maps", pluginID, scraper.ID, scraper.Kind)
 	case scraper.CredentialHelp != nil || len(scraper.ReferenceDocuments) != 0 || len(scraper.LookupByIDRecordIDPaths) != 0:
 		return fmt.Errorf("plugin %s: scraper %q is a local-file kind %q and must not declare credential help, reference documents or an id-lookup record path", pluginID, scraper.ID, scraper.Kind)
+	case len(scraper.LookupByIDTemplate) != 0 || scraper.Signature != nil || scraper.ArchiveBackfill || scraper.ArchiveBackfillGUIDPath != "" ||
+		scraper.MaxPages != 0 || len(scraper.FieldTypes) != 0 || len(scraper.Transforms) != 0 || len(scraper.DocumentMap) != 0 ||
+		scraper.ArtworkBaseURL != "" || len(scraper.ArtworkURLTemplates) != 0 || len(scraper.CandidateArtworkSlots) != 0 ||
+		scraper.MinRequestIntervalMS != 0 || scraper.OptionalAuth || len(scraper.Children) != 0:
+		return fmt.Errorf("plugin %s: scraper %q is a local-file kind %q and must not declare network transport, child, or transform options", pluginID, scraper.ID, scraper.Kind)
 	}
 	return nil
 }

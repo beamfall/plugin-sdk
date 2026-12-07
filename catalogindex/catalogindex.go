@@ -22,6 +22,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -39,19 +40,31 @@ const SchemaVersion = 2
 // MigrateV1.
 const legacySchemaVersion = 1
 
-// firstPartyCatalogOnly keeps catalog admission closed to third-party plugins.
-// The index can now carry notice and source-offer metadata, but opening
-// third-party admission is a separate owner decision.
-const firstPartyCatalogOnly = true
-
 var firstPartyPluginIDs = map[string]struct{}{
 	"adult":         {},
 	"audiobook":     {},
+	"enrichment":    {},
 	"familyarchive": {},
 	"filmtv":        {},
+	"karaoke":       {},
+	"livetv":        {},
 	"music":         {},
 	"photos":        {},
 	"podcasts":      {},
+	"requests":      {},
+}
+
+var thirdPartyPluginIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+const maxCatalogPluginIDBytes = 128
+
+// VerifyOptions controls optional catalog verification policies beyond the
+// signature, sequence, licence policy, and legal attestation checks.
+type VerifyOptions struct {
+	// AllowThirdParty admits valid lowercase-slug plugin IDs beyond the
+	// bundled first-party allowlist. Signatures, sequence monotonicity,
+	// embedded licence policy, and rights attestations remain mandatory.
+	AllowThirdParty bool
 }
 
 // Entry is one plugin release in the catalog. Every field, including Legal,
@@ -110,6 +123,13 @@ var (
 // every entry's legal metadata against that policy. Any failure returns an
 // empty Index.
 func ParseAndVerify(raw []byte, roots map[string]ed25519.PublicKey, lastKnownSequence uint64) (Index, error) {
+	return ParseAndVerifyWithOptions(raw, roots, lastKnownSequence, VerifyOptions{})
+}
+
+// ParseAndVerifyWithOptions decodes and verifies a static catalog using opts.
+// With zero-value opts, behavior matches ParseAndVerify (first-party plugin IDs
+// only).
+func ParseAndVerifyWithOptions(raw []byte, roots map[string]ed25519.PublicKey, lastKnownSequence uint64, opts VerifyOptions) (Index, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	var signed SignedIndex
@@ -130,7 +150,7 @@ func ParseAndVerify(raw []byte, roots map[string]ed25519.PublicKey, lastKnownSeq
 	if !ok || len(key) != ed25519.PublicKeySize {
 		return Index{}, ErrUnknownKey
 	}
-	if err := validate(signed.Index); err != nil {
+	if err := validateWithOptions(signed.Index, opts); err != nil {
 		return Index{}, err
 	}
 	if err := verifySignature(key, signingPayload{Index: signed.Index, RegistryKeyID: signed.RegistryKeyID}, signed.Signature); err != nil {
@@ -181,17 +201,19 @@ func Filter(index Index, pluginIDs map[string]struct{}) []Entry {
 	return out
 }
 
-func validate(index Index) error {
+func validateWithOptions(index Index, opts VerifyOptions) error {
 	if index.SchemaVersion != SchemaVersion || index.Sequence == 0 || index.IssuedAt.IsZero() || !isSHA256(index.PolicySHA256) {
 		return ErrInvalid
 	}
 	seenIDs := make(map[string]struct{}, len(index.Entries))
 	seenRefs := make(map[string]struct{}, len(index.Entries))
 	for _, entry := range index.Entries {
-		if firstPartyCatalogOnly {
-			if _, ok := firstPartyPluginIDs[entry.PluginID]; !ok {
+		if opts.AllowThirdParty {
+			if len(entry.PluginID) > maxCatalogPluginIDBytes || !thirdPartyPluginIDPattern.MatchString(entry.PluginID) {
 				return ErrInvalid
 			}
+		} else if _, ok := firstPartyPluginIDs[entry.PluginID]; !ok {
+			return ErrInvalid
 		}
 		if err := validateEntry(entry); err != nil {
 			return err

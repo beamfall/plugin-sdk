@@ -4389,6 +4389,14 @@ func ParseAndVerify(raw []byte, roots map[string]ed25519.PublicKey, lastKnownSeq
 
 ParseAndVerify decodes a complete static catalog, verifies it against caller- supplied bundled roots, and rejects equal or older publications. It verifies, in order: the schema version, the sequence, the registry signature over the index (which covers the policy digest and every entry's legal fields), the embedded licence policy's own signature and its digest binding, and then every entry's legal metadata against that policy. Any failure returns an empty Index.
 
+### func ParseAndVerifyWithOptions
+
+```go
+func ParseAndVerifyWithOptions(raw []byte, roots map[string]ed25519.PublicKey, lastKnownSequence uint64, opts VerifyOptions) (Index, error)
+```
+
+ParseAndVerifyWithOptions decodes and verifies a static catalog using opts. With zero-value opts, behavior matches ParseAndVerify (first-party plugin IDs only).
+
 ## type Legal
 
 ```go
@@ -4535,6 +4543,19 @@ func SignPolicy(policy Policy, keyID string, key ed25519.PrivateKey) (SignedPoli
 ```
 
 SignPolicy validates policy and signs it with the registry key keyID. The SDK holds no keys; the catalog operator supplies its own.
+
+## type VerifyOptions
+
+```go
+type VerifyOptions struct {
+	// AllowThirdParty admits valid lowercase-slug plugin IDs beyond the
+	// bundled first-party allowlist. Signatures, sequence monotonicity,
+	// embedded licence policy, and rights attestations remain mandatory.
+	AllowThirdParty bool
+}
+```
+
+VerifyOptions controls optional catalog verification policies beyond the signature, sequence, licence policy, and legal attestation checks.
 
 
 ---
