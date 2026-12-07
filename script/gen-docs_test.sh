@@ -14,6 +14,7 @@ readonly generated=(
   docs/reference/scrobble.md
   docs/reference/sdktest.md
   docs/reference/updateplan.md
+  docs/reference/wasmguest.md
   llms.txt
   llms-full.txt
 )

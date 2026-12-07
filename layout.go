@@ -70,6 +70,11 @@ type LayoutSpec struct {
 	Sections   []SectionSpec
 }
 
+var cardStyles = []string{"poster", "landscape", "square", "compact", "banner"}
+
+// CardStyles returns the fixed section and surface card-style vocabulary.
+func CardStyles() []string { return copySlice(cardStyles) }
+
 // SectionSpec is one Section: a fixed-kind client primitive parameterized by
 // title, artwork slot, and Source.
 type SectionSpec struct {
@@ -78,9 +83,17 @@ type SectionSpec struct {
 	// Title is a display string and therefore an optional locale map:
 	// declare L("…") for English-only, a full map to ship
 	// translations.
-	Title       LocaleString
-	ArtworkSlot string
-	Source      SourceSpec
+	Title LocaleString
+	// Subtitle is an optional secondary display label for the Section header.
+	Subtitle LocaleString `json:",omitempty"`
+	// CardStyle selects an optional card style from CardStyles().
+	CardStyle string `json:",omitempty"`
+	// Limit bounds the number of rows rendered in the section window (0 = host default, otherwise 1..100).
+	Limit int `json:",omitempty"`
+	// HideWhenEmpty requests omitting the Section when its Source yields zero items.
+	HideWhenEmpty bool `json:",omitempty"`
+	ArtworkSlot   string
+	Source        SourceSpec
 	// ProgressFilter selects one of GridProgressFilters on a grid Section.
 	// Empty and "any" both include all playback progress states.
 	ProgressFilter string `json:",omitempty"`

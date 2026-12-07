@@ -1242,3 +1242,159 @@ func TestValidateBundleRejectsAmbiguousDeclarations(t *testing.T) {
 		t.Fatalf("distinct declarations refused: %v", err)
 	}
 }
+
+func TestValidateBundleDynamicAddonHardening(t *testing.T) {
+	t.Run("config field typed defaults and options", func(t *testing.T) {
+		valid := validBundle()
+		valid.ConfigFields = []ConfigFieldSpec{
+			{Name: "enabled", Type: "flag", Label: L("Enabled"), Default: "1"},
+			{Name: "limit", Type: "number", Label: L("Limit"), Default: "25", Options: []ConfigOption{{Value: "25", Label: L("25")}, {Value: "50", Label: L("50")}}},
+			{Name: "since", Type: "date", Label: L("Since"), Default: "2026-01-02"},
+			{Name: "mirror", Type: "url", Label: L("Mirror"), Default: "https://example.test/api"},
+			{Name: "mode", Type: "text", Label: L("Mode"), Default: "auto", Options: []ConfigOption{{Value: "auto", Label: L("Auto")}}},
+		}
+		if err := ValidateBundle(valid); err != nil {
+			t.Fatalf("ValidateBundle rejected valid config fields: %v", err)
+		}
+
+		cases := map[string]ConfigFieldSpec{
+			"bad flag option":       {Name: "f", Type: "flag", Label: L("F"), Options: []ConfigOption{{Value: "maybe", Label: L("Maybe")}}},
+			"bad flag default":      {Name: "f", Type: "flag", Label: L("F"), Default: "yes"},
+			"bad number default":    {Name: "n", Type: "number", Label: L("N"), Default: "abc"},
+			"inf number option":     {Name: "n", Type: "number", Label: L("N"), Options: []ConfigOption{{Value: "Inf", Label: L("Inf")}}},
+			"nan number default":    {Name: "n", Type: "number", Label: L("N"), Default: "NaN"},
+			"bad date default":      {Name: "d", Type: "date", Label: L("D"), Default: "not-a-date"},
+			"bad url default":       {Name: "u", Type: "url", Label: L("U"), Default: "ftp://example.test"},
+			"default not in option": {Name: "m", Type: "text", Label: L("M"), Default: "manual", Options: []ConfigOption{{Value: "auto", Label: L("Auto")}}},
+		}
+		for name, field := range cases {
+			t.Run(name, func(t *testing.T) {
+				b := validBundle()
+				b.ConfigFields = []ConfigFieldSpec{field}
+				if err := ValidateBundle(b); err == nil {
+					t.Fatalf("ValidateBundle accepted invalid config field %s", name)
+				}
+			})
+		}
+	})
+
+	t.Run("sensitive and searchable conflict", func(t *testing.T) {
+		media := validBundle()
+		media.MediaFields = []FieldSpec{{Name: "notes", Type: "text", Label: L("Notes"), Sensitive: true, Searchable: true}}
+		wantBundleError(t, media, "cannot be both sensitive and searchable")
+
+		kind := validBundle()
+		kind.EntityKinds = []EntityKind{{
+			Name:        "person",
+			Archetype:   "person",
+			DisplayName: L("Person"),
+			Fields:      []FieldSpec{{Name: "email", Type: "text", Label: L("Email"), Sensitive: true, Searchable: true}},
+		}}
+		wantBundleError(t, kind, "cannot be both sensitive and searchable")
+	})
+
+	t.Run("candidate signal rejected from lockable and implied", func(t *testing.T) {
+		lockable := validBundle()
+		lockable.LockableMediaFields = []string{"popularity"}
+		wantBundleError(t, lockable, "is a candidate signal, not a lockable metadata field")
+
+		implied := validBundle()
+		implied.Scrapers = []ScraperSpec{{
+			ID:                 "ex",
+			Kind:               "http-json",
+			Endpoint:           "https://example.test",
+			LookupTemplate:     "/item/{id}",
+			ImpliedMediaFields: map[string]string{"sequence": "1"},
+		}}
+		wantBundleError(t, implied, "implies candidate signal")
+	})
+
+	t.Run("action icon and undeclared permissions", func(t *testing.T) {
+		badIcon := validBundle()
+		badIcon.Actions = []ActionSpec{{ID: "sync", Label: L("Sync"), Icon: "Bad Icon"}}
+		wantBundleError(t, badIcon, "must be a lowercase slug")
+
+		undeclared := validBundle()
+		undeclared.Actions = []ActionSpec{{ID: "sync", Label: L("Sync"), RequiredPermissions: []string{"status-write"}}}
+		wantBundleError(t, undeclared, `requires undeclared permission "status-write"`)
+	})
+
+	t.Run("duplicate playback affordances", func(t *testing.T) {
+		b := validBundle()
+		b.Layouts[0].Sections = []SectionSpec{{
+			ID:                  "controls",
+			Kind:                "playback-affordances",
+			Title:               L("Controls"),
+			Source:              SourceSpec{Kind: "recently-added"},
+			PlaybackAffordances: []string{"resume", "resume"},
+		}}
+		wantBundleError(t, b, `duplicate playback affordance "resume"`)
+	})
+
+	t.Run("scraper auth ref and optional auth", func(t *testing.T) {
+		badRef := validBundle()
+		badRef.Scrapers = []ScraperSpec{{
+			ID:             "s",
+			Kind:           "http-json",
+			Endpoint:       "https://example.test",
+			LookupTemplate: "/item/{id}",
+			AuthRef:        "../secret",
+		}}
+		wantBundleError(t, badRef, "must be a plain credential name")
+
+		optNoRef := validBundle()
+		optNoRef.Scrapers = []ScraperSpec{{
+			ID:             "s",
+			Kind:           "http-json",
+			Endpoint:       "https://example.test",
+			LookupTemplate: "/item/{id}",
+			OptionalAuth:   true,
+		}}
+		wantBundleError(t, optNoRef, "declares OptionalAuth without an AuthRef")
+	})
+
+	t.Run("local file scraper extra fields", func(t *testing.T) {
+		for name, mutate := range map[string]func(*ScraperSpec){
+			"signature": func(s *ScraperSpec) {
+				s.Signature = &SignatureSpec{Archetype: "podcast-index-sha1", HeaderName: "Auth"}
+			},
+			"archive backfill":  func(s *ScraperSpec) { s.ArchiveBackfill = true },
+			"max pages":         func(s *ScraperSpec) { s.MaxPages = 2 },
+			"transforms":        func(s *ScraperSpec) { s.Transforms = map[string]string{"title": "strip-html"} },
+			"artwork base":      func(s *ScraperSpec) { s.ArtworkBaseURL = "https://example.test" },
+			"optional auth":     func(s *ScraperSpec) { s.OptionalAuth = true },
+			"lookup by id tmpl": func(s *ScraperSpec) { s.LookupByIDTemplate = map[string]string{"imdb": "/{id}"} },
+		} {
+			t.Run(name, func(t *testing.T) {
+				b := validBundle()
+				s := ScraperSpec{ID: "exif", Kind: "exif"}
+				mutate(&s)
+				b.Scrapers = []ScraperSpec{s}
+				wantBundleError(t, b, `must not declare network transport`)
+			})
+		}
+	})
+
+	t.Run("importer duplicate categories and credential ref", func(t *testing.T) {
+		dupCat := validBundle()
+		dupCat.Importers = []ImporterSpec{{
+			ID:          "imp",
+			DisplayName: L("Imp"),
+			Categories:  []string{"watch-state", "watch-state"},
+			Input:       "export-file",
+			Conflict:    "additive",
+		}}
+		wantBundleError(t, dupCat, "declares duplicate data category")
+
+		badCred := validBundle()
+		badCred.Importers = []ImporterSpec{{
+			ID:            "imp",
+			DisplayName:   L("Imp"),
+			Categories:    []string{"watch-state"},
+			Input:         "credentials",
+			Conflict:      "additive",
+			CredentialRef: ".hidden-secret",
+		}}
+		wantBundleError(t, badCred, "must be a plain credential name")
+	})
+}

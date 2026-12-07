@@ -53,6 +53,22 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.6.0: dynamic addon foundation and runtime contracts
+
+The `v0.6.0` minor release (`const Version = "0.6.0"`) adds the additive
+contracts for modular Core-plus-addons support while keeping existing Bundle JSON
+serialization compatible:
+- Hardened `ValidateBundle` checks for local-file scrapers, `ConfigFieldSpec`
+  default/option typing, `ActionSpec.Icon`, `AuthRef`/`CredentialRef`, and
+  candidate-signal lock/implied invariants.
+- Unified SemVer handling in `updateplan` via `internal/semver` and
+  `catalogindex.VerifyOptions` / `ParseAndVerifyWithOptions` for explicit
+  operator-admitted third-party catalogs.
+- Rich scoped `ConfigFieldSpec` metadata (`ConfigScopes()`, `ConfigCondition`,
+  `ValidateConfigFieldValue`), additive `SectionSpec` hints (`Subtitle`,
+  `CardStyle`, `Limit`, `HideWhenEmpty`), declarative `Bundle.Surfaces`
+  (`SurfaceSpec`), and composable `ExtensionPoints` / `Extends` declarations.
+
 ## v0.5.1: opaque provider fetch client
 
 An additive, source-compatible interface for CORE-249. `ProviderFetchClient`

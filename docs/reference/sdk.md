@@ -146,7 +146,7 @@ const MediaSubtitleSeparator = " · "
 MediaSubtitleSeparator joins the rendered segments of a MediaSubtitle.
 
 ```go
-const Version = "0.5.1"
+const Version = "0.6.0"
 ```
 
 Version is the exact SDK semver identity embedded by a Core build.
@@ -252,6 +252,14 @@ func BuiltinMediaFields() []string
 
 BuiltinMediaFields returns the closed set of bare FieldMap keys: the core Media descriptive metadata identification writes directly (UpdateMediaMetadata). A bare FieldMap/SearchFieldMap key outside this set is a load-time error — it would silently no-op at identification today (the typo trap). Plugin Media fields route through the "media." namespace (MediaFieldKeyPrefix), not as bare keys.
 
+## func CardStyles
+
+```go
+func CardStyles() []string
+```
+
+CardStyles returns the fixed section and surface card-style vocabulary.
+
 ## func CompatibleWithSDK
 
 ```go
@@ -259,6 +267,22 @@ func CompatibleWithSDK(bundle Bundle, sdkVersion string) bool
 ```
 
 CompatibleWithSDK reports whether sdkVersion (a released plugin-sdk semver, e.g. sdk.Version) falls within bundle's required \[SDKFloor, SDKCeiling] compat range and supported major. sdkVersion must be semver; malformed metadata is treated as incompatible rather than panicking.
+
+## func ConfigFieldAllowsScope
+
+```go
+func ConfigFieldAllowsScope(field ConfigFieldSpec, scope string) bool
+```
+
+ConfigFieldAllowsScope reports whether field may be configured at scope.
+
+## func ConfigScopes
+
+```go
+func ConfigScopes() []string
+```
+
+ConfigScopes returns the closed config field scope vocabulary.
 
 ## func ConflictStrategies
 
@@ -291,6 +315,14 @@ func DocumentKinds() []string
 ```
 
 DocumentKinds lists the document kinds a DocumentMap may declare.
+
+## func EffectiveConfigScopes
+
+```go
+func EffectiveConfigScopes(field ConfigFieldSpec) []string
+```
+
+EffectiveConfigScopes returns field.Scopes when declared, or \["server"] by default when omitted.
 
 ## func FeatureEligibilityCapabilities
 
@@ -553,6 +585,38 @@ func StreamSource(
 
 StreamSource consumes source through StreamingSource when available. It validates page bounds and checkpoint progress and preserves an emit callback error exactly. A legacy Source is adapted into bounded callback pages, but its deprecated Items call still materializes the complete import.
 
+## func SurfaceBindingKinds
+
+```go
+func SurfaceBindingKinds() []string
+```
+
+SurfaceBindingKinds returns the closed vocabulary of slot binding kinds.
+
+## func SurfaceDensities
+
+```go
+func SurfaceDensities() []string
+```
+
+SurfaceDensities returns the closed vocabulary of presentation density hints.
+
+## func SurfaceEmphases
+
+```go
+func SurfaceEmphases() []string
+```
+
+SurfaceEmphases returns the closed vocabulary of presentation emphasis hints.
+
+## func SurfacePlacements
+
+```go
+func SurfacePlacements() []string
+```
+
+SurfacePlacements returns the closed vocabulary of placements a SurfaceSpec may target.
+
 ## func TitleJoinRules
 
 ```go
@@ -653,6 +717,14 @@ func ValidateBundles(bundles []Bundle) error
 
 ValidateBundles validates each bundle individually and then enforces the cross-plugin invariants a single ValidateBundle cannot see. Entity Kind names are a global namespace (store rows, relations, and Layouts key on the bare kind name), so two active plugins declaring the same kind name would collide on those rows; this rejects that. Bundles must carry distinct plugin IDs — a duplicate ID is itself a collision. It also rejects extension cycles and enforces parent-slot interface, SemVer, permission, resource, and child-count compatibility when a child's parent bundle is present.
 
+## func ValidateConfigFieldValue
+
+```go
+func ValidateConfigFieldValue(field ConfigFieldSpec, raw string) error
+```
+
+ValidateConfigFieldValue checks whether raw satisfies field's declared type, required constraint, option list, numeric bounds, rune length, and pattern.
+
 ## func ValidateLookupByIDTemplates
 
 ```go
@@ -668,6 +740,14 @@ func ValidateParseHints(m ParsedMedia) error
 ```
 
 ValidateParseHints checks the Hints key, count, and value size limits, and the ProviderIDs/HintSource pairing. An empty ProviderIDs map requires an empty HintSource. A populated map requires a recognized HintSource, recognized provider keys, and non-empty ID values.
+
+## func ValidateSurfaceSpecs
+
+```go
+func ValidateSurfaceSpecs(pluginID ID, bundle Bundle) error
+```
+
+ValidateSurfaceSpecs checks every SurfaceSpec declared on bundle against the Beamfall-owned template registry, placement cardinality bounds, declared bundle artifacts, and the anti-markup copy firewall.
 
 ## func ValidateVersionLabel
 
@@ -931,6 +1011,10 @@ type Bundle struct {
 	// Extends binds this child plugin to one extension point on a parent
 	// plugin. A bundle declaring Extends must not declare ExtensionPoints.
 	Extends *ExtensionBindingSpec `json:",omitempty"`
+	// Surfaces declares optional host-rendered declarative template bindings
+	// across fixed placements (core-204). Plugins supply bounded data only,
+	// never HTML, scripts, styles, or custom views.
+	Surfaces []SurfaceSpec `json:",omitempty"`
 }
 ```
 
@@ -1066,16 +1150,36 @@ type CollectionMember struct {
 
 CollectionMember is this foreign item's ordered position in one static (non-rule-driven) collection/playlist the source recorded (playlists and collections import as ordered Collections) — distinct from SmartCollection above, which covers the rule-driven case the seam still cannot import member-by-member. The source yields one CollectionMember per (item, collection) membership; the handler groups memberships that share a Name and orders them by Position to reconstruct the collection, using each member item's own Path/ExternalIDs as its identity — no separate member identity list is needed here.
 
+## type ConfigCondition
+
+```go
+type ConfigCondition struct {
+	Field  string `json:"field"`
+	Equals string `json:"equals"`
+}
+```
+
+ConfigCondition declares when a ConfigFieldSpec is active/visible based on another field's effective value within the same config slice.
+
 ## type ConfigFieldSpec
 
 ```go
 type ConfigFieldSpec struct {
-	Name     string
-	Type     string
-	Label    LocaleString
-	Required bool
-	Default  string
-	Options  []ConfigOption
+	Name        string
+	Type        string
+	Label       LocaleString
+	Required    bool
+	Default     string
+	Options     []ConfigOption
+	Description LocaleString     `json:",omitempty"`
+	Group       string           `json:",omitempty"`
+	Scopes      []string         `json:",omitempty"`
+	Advanced    bool             `json:",omitempty"`
+	Min         *float64         `json:",omitempty"`
+	Max         *float64         `json:",omitempty"`
+	Pattern     string           `json:",omitempty"`
+	MaxLength   int              `json:",omitempty"`
+	VisibleWhen *ConfigCondition `json:",omitempty"`
 }
 ```
 
@@ -3000,9 +3104,17 @@ type SectionSpec struct {
 	// Title is a display string and therefore an optional locale map:
 	// declare L("…") for English-only, a full map to ship
 	// translations.
-	Title       LocaleString
-	ArtworkSlot string
-	Source      SourceSpec
+	Title LocaleString
+	// Subtitle is an optional secondary display label for the Section header.
+	Subtitle LocaleString `json:",omitempty"`
+	// CardStyle selects an optional card style from CardStyles().
+	CardStyle string `json:",omitempty"`
+	// Limit bounds the number of rows rendered in the section window (0 = host default, otherwise 1..100).
+	Limit int `json:",omitempty"`
+	// HideWhenEmpty requests omitting the Section when its Source yields zero items.
+	HideWhenEmpty bool `json:",omitempty"`
+	ArtworkSlot   string
+	Source        SourceSpec
 	// ProgressFilter selects one of GridProgressFilters on a grid Section.
 	// Empty and "any" both include all playback progress states.
 	ProgressFilter string `json:",omitempty"`
@@ -3262,6 +3374,90 @@ type Subscription struct {
 ```
 
 Subscription is one imported feed subscription: a feed URL, optional title, and optional target root. The run payload supplies the target Library; Root here overrides the payload root only when the parser has a per-feed download root.
+
+## type SurfacePresentation
+
+```go
+type SurfacePresentation struct {
+	Density     string `json:"density,omitempty"`
+	CardStyle   string `json:"cardStyle,omitempty"`
+	Emphasis    string `json:"emphasis,omitempty"`
+	ArtworkSlot string `json:"artworkSlot,omitempty"`
+	IconToken   string `json:"iconToken,omitempty"`
+}
+```
+
+SurfacePresentation selects closed host presentation tokens for a surface.
+
+## type SurfaceSlotBinding
+
+```go
+type SurfaceSlotBinding struct {
+	Slot        string       `json:"slot"`
+	Kind        string       `json:"kind"`
+	Title       LocaleString `json:"title,omitempty"`
+	Copy        LocaleString `json:"copy,omitempty"`
+	Source      *SourceSpec  `json:"source,omitempty"`
+	ActionIDs   []string     `json:"actionIDs,omitempty"`
+	ConfigGroup string       `json:"configGroup,omitempty"`
+	Limit       int          `json:"limit,omitempty"`
+}
+```
+
+SurfaceSlotBinding binds typed plugin data to one named template slot.
+
+## type SurfaceSlotSchema
+
+```go
+type SurfaceSlotSchema struct {
+	Slot         string
+	AllowedKinds []string
+	Min          int
+	Max          int
+}
+```
+
+SurfaceSlotSchema describes one named slot exposed by a built-in template version.
+
+## type SurfaceSpec
+
+```go
+type SurfaceSpec struct {
+	ID                 string               `json:"id"`
+	Placement          string               `json:"placement"`
+	TemplateID         string               `json:"templateID"`
+	TemplateVersionMin string               `json:"templateVersionMin"`
+	TemplateVersionMax string               `json:"templateVersionMax"`
+	EntityKind         string               `json:"entityKind,omitempty"`
+	Order              int                  `json:"order,omitempty"`
+	Title              LocaleString         `json:"title,omitempty"`
+	Slots              []SurfaceSlotBinding `json:"slots"`
+	Presentation       *SurfacePresentation `json:"presentation,omitempty"`
+}
+```
+
+SurfaceSpec declares one host-rendered template surface inside a closed placement and fixed major.minor template range.
+
+## type SurfaceTemplateDef
+
+```go
+type SurfaceTemplateDef struct {
+	ID                string
+	Versions          []string
+	AllowedPlacements []string
+	Slots             []SurfaceSlotSchema
+}
+```
+
+SurfaceTemplateDef describes a Beamfall-owned declarative surface template and its allowed placements, supported major.minor versions, and named slots.
+
+### func SurfaceTemplateDefinitions
+
+```go
+func SurfaceTemplateDefinitions() []SurfaceTemplateDef
+```
+
+SurfaceTemplateDefinitions returns copies of the Beamfall-owned built-in surface template definitions.
 
 ## type TypedMediaFieldParser
 

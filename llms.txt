@@ -1,6 +1,6 @@
 # Beamfall Plugin SDK
 
-> `github.com/beamfall/plugin-sdk` (v0.5.1) is the Go contract for Beamfall plugins: the
+> `github.com/beamfall/plugin-sdk` (v0.6.0) is the Go contract for Beamfall plugins: the
 > declarative Bundle manifest, the seams a plugin implements and Beamfall Core
 > consumes, and the sdktest conformance harness that proves a plugin honors them.
 > Dependencies: Go standard library plus golang.org/x/text (Unicode
@@ -22,3 +22,4 @@
 - [package scrobble](docs/reference/scrobble.md): neutral scrobble dispatcher engine, Adapter seam, and types
 - [package sdktest](docs/reference/sdktest.md): cross-plugin conformance harness — golden parse/score vectors, Bundle invariants, and registry admission
 - [package updateplan](docs/reference/updateplan.md): deterministic offline compatibility and dependency planning for authenticated plugin releases and typed child extensions
+- [package wasmguest](docs/reference/wasmguest.md): pure-stdlib portable WASM Guest SDK for wasm-wasi-v1 addons — ABI v1 dispatch (parsers, scorers, actions, webhooks, contextual Viewer surfaces, extensions, subtitles, scheduled tasks, events, metadata/artwork), typed beamfall_host RPC helpers (zero-exposure secret injection, KV state, Reveal-filtered catalog reads/writes/collections/artwork/markers, playback state/watched, child extensions)

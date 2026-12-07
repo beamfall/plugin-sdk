@@ -1,0 +1,884 @@
+package wasmguest
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"strings"
+)
+
+const maxABIInputBytes = 16 << 20 // 16 MiB defensive stdin cap
+
+// Handler defines the optional operation callbacks for a Beamfall WASM addon.
+// Unset callbacks return an unsupported-operation ABI error, except batch scan
+// handlers (ParseFilenameBatch and ScoreCandidateBatch) which automatically
+// fall back to looping the corresponding single-item handler when set.
+type Handler struct {
+	ParseFilename       func(cfg map[string]string, req ParseFilenameRequest) (ParseFilenameResponse, error)
+	ParseFilenameBatch  func(cfg map[string]string, req ParseFilenameBatchRequest) (ParseFilenameBatchResponse, error)
+	ScoreCandidate      func(cfg map[string]string, req ScoreCandidateRequest) (ScoreCandidateResponse, error)
+	ScoreCandidateBatch func(cfg map[string]string, req ScoreCandidateBatchRequest) (ScoreCandidateBatchResponse, error)
+	RunAction           func(cfg map[string]string, req RunActionRequest) (RunActionResponse, error)
+	FormatWebhook       func(cfg map[string]string, req FormatWebhookRequest) (FormatWebhookResponse, error)
+	QuerySurface        func(cfg map[string]string, req SurfaceQueryRequest) (SurfaceQueryResponse, error)
+	InvokeSurfaceAction func(cfg map[string]string, req SurfaceActionRequest) (SurfaceActionResponse, error)
+	HandleExtension     func(cfg map[string]string, req HandleExtensionRequest) (HandleExtensionResponse, error)
+	SubtitleSearch      func(cfg map[string]string, req SubtitleSearchRequest) (SubtitleSearchResponse, error)
+	SubtitleDownload    func(cfg map[string]string, req SubtitleDownloadRequest) (SubtitleDownloadResponse, error)
+	RunScheduledTask    func(cfg map[string]string, req ScheduledTaskRequest) (ScheduledTaskResponse, error)
+	OnEvent             func(cfg map[string]string, req EventRequest) (EventResponse, error)
+	MetadataSearch      func(cfg map[string]string, req MetadataSearchRequest) (MetadataSearchResponse, error)
+	MetadataFetch       func(cfg map[string]string, req MetadataFetchRequest) (MetadataFetchResponse, error)
+}
+
+// Run reads one ABIRequest JSON envelope from os.Stdin, dispatches it to h,
+// and writes the resulting ABIResponse JSON envelope to os.Stdout.
+func Run(h Handler) {
+	_ = runIO(os.Stdin, os.Stdout, h)
+}
+
+func runIO(r io.Reader, w io.Writer, h Handler) error {
+	raw, err := io.ReadAll(io.LimitReader(r, maxABIInputBytes+1))
+	if err != nil {
+		resp := encodeErrResponse(fmt.Sprintf("read stdin: %v", err))
+		_, _ = w.Write(append(resp, '\n'))
+		return err
+	}
+	if len(raw) > maxABIInputBytes {
+		err = fmt.Errorf("input exceeds %d-byte limit", maxABIInputBytes)
+		resp := encodeErrResponse(err.Error())
+		_, _ = w.Write(append(resp, '\n'))
+		return err
+	}
+	out := Dispatch(raw, h)
+	_, writeErr := w.Write(append(out, '\n'))
+	return writeErr
+}
+
+// Dispatch decodes one raw ABIRequest JSON payload, invokes the matching
+// callback on h, and returns the encoded ABIResponse JSON payload.
+func Dispatch(raw []byte, h Handler) []byte {
+	var req ABIRequest
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return encodeErrResponse(fmt.Sprintf("decode request: %v", err))
+	}
+	if req.ABIVersion != ABIVersion {
+		return encodeErrResponse(fmt.Sprintf("unsupported abiVersion %d (want %d)", req.ABIVersion, ABIVersion))
+	}
+	cfg := req.Config
+	if cfg == nil {
+		cfg = map[string]string{}
+	}
+
+	switch req.Operation {
+	case OpParseFilename:
+		if h.ParseFilename == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in ParseFilenameRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.ParseFilename(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	case OpParseFilenameBatch:
+		if h.ParseFilenameBatch == nil && h.ParseFilename == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in ParseFilenameBatchRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		if h.ParseFilenameBatch != nil {
+			out, err := h.ParseFilenameBatch(cfg, in)
+			if err != nil {
+				return encodeErrResponse(err.Error())
+			}
+			return encodeOKResponse(out)
+		}
+		items := make([]ParseFilenameResponse, len(in.Items))
+		for i, item := range in.Items {
+			res, err := h.ParseFilename(cfg, item)
+			if err != nil {
+				return encodeErrResponse(err.Error())
+			}
+			items[i] = res
+		}
+		return encodeOKResponse(ParseFilenameBatchResponse{Items: items})
+
+	case OpScoreCandidate:
+		if h.ScoreCandidate == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in ScoreCandidateRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.ScoreCandidate(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		if math.IsNaN(out.Score) || math.IsInf(out.Score, 0) {
+			return encodeErrResponse("score must be a finite number")
+		}
+		return encodeOKResponse(out)
+
+	case OpScoreCandidateBatch:
+		if h.ScoreCandidateBatch == nil && h.ScoreCandidate == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in ScoreCandidateBatchRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		if h.ScoreCandidateBatch != nil {
+			out, err := h.ScoreCandidateBatch(cfg, in)
+			if err != nil {
+				return encodeErrResponse(err.Error())
+			}
+			for _, item := range out.Items {
+				if math.IsNaN(item.Score) || math.IsInf(item.Score, 0) {
+					return encodeErrResponse("score must be a finite number")
+				}
+			}
+			return encodeOKResponse(out)
+		}
+		items := make([]ScoreCandidateResponse, len(in.Items))
+		for i, item := range in.Items {
+			res, err := h.ScoreCandidate(cfg, item)
+			if err != nil {
+				return encodeErrResponse(err.Error())
+			}
+			if math.IsNaN(res.Score) || math.IsInf(res.Score, 0) {
+				return encodeErrResponse("score must be a finite number")
+			}
+			items[i] = res
+		}
+		return encodeOKResponse(ScoreCandidateBatchResponse{Items: items})
+
+	case OpRunAction:
+		if h.RunAction == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in RunActionRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.RunAction(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	case OpFormatWebhook:
+		if h.FormatWebhook == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in FormatWebhookRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.FormatWebhook(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	case OpSurfaceQuery:
+		if h.QuerySurface == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in SurfaceQueryRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.QuerySurface(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	case OpSurfaceAction:
+		if h.InvokeSurfaceAction == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in SurfaceActionRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.InvokeSurfaceAction(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	case OpHandleExtension:
+		if h.HandleExtension == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in HandleExtensionRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.HandleExtension(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	case OpSubtitleSearch:
+		if h.SubtitleSearch == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in SubtitleSearchRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.SubtitleSearch(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		for _, item := range out.Results {
+			if math.IsNaN(item.Score) || math.IsInf(item.Score, 0) {
+				return encodeErrResponse("subtitle score must be a finite number")
+			}
+		}
+		return encodeOKResponse(out)
+
+	case OpSubtitleDownload:
+		if h.SubtitleDownload == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in SubtitleDownloadRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.SubtitleDownload(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	case OpRunScheduledTask:
+		if h.RunScheduledTask == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in ScheduledTaskRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.RunScheduledTask(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	case OpOnEvent:
+		if h.OnEvent == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in EventRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.OnEvent(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	case OpMetadataSearch:
+		if h.MetadataSearch == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in MetadataSearchRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.MetadataSearch(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		for _, cand := range out.Candidates {
+			if math.IsNaN(cand.Confidence) || math.IsInf(cand.Confidence, 0) {
+				return encodeErrResponse("metadata candidate confidence must be a finite number")
+			}
+		}
+		return encodeOKResponse(out)
+
+	case OpMetadataFetch:
+		if h.MetadataFetch == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in MetadataFetchRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.MetadataFetch(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	default:
+		return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+	}
+}
+
+func decodePayload(op string, raw json.RawMessage, dst any) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return fmt.Errorf("decode %s payload: payload is required", op)
+	}
+	if err := json.Unmarshal(trimmed, dst); err != nil {
+		return fmt.Errorf("decode %s payload: %w", op, err)
+	}
+	return nil
+}
+
+func encodeOKResponse(data any) []byte {
+	payload, err := json.Marshal(data)
+	if err != nil {
+		return encodeErrResponse(fmt.Sprintf("encode response data: %v", err))
+	}
+	raw, err := json.Marshal(ABIResponse{OK: true, Data: payload})
+	if err != nil {
+		return encodeErrResponse(fmt.Sprintf("encode response: %v", err))
+	}
+	return raw
+}
+
+func encodeErrResponse(msg string) []byte {
+	if msg == "" {
+		msg = "unknown error"
+	}
+	raw, err := json.Marshal(ABIResponse{OK: false, Error: msg})
+	if err != nil {
+		return []byte(`{"ok":false,"error":"encode error response failed"}`)
+	}
+	return raw
+}
+
+// Log emits a structured log event through the beamfall_host "log" RPC.
+func Log(level, message string, fields map[string]any) error {
+	trimmedLevel := strings.TrimSpace(level)
+	if trimmedLevel == "" {
+		trimmedLevel = "info"
+	}
+	_, err := callHostRaw(MethodLog, LogRequest{
+		Level:   trimmedLevel,
+		Message: message,
+		Fields:  fields,
+	})
+	return err
+}
+
+// HTTPRequestCall performs an outbound HTTP request through Core's SSRF-hardened
+// outbound proxy for an operator-approved public HTTPS or LAN origin, injecting
+// any declared SecretHeaders or SecretQuery secrets inside Core before dialing.
+func HTTPRequestCall(req HTTPRequest) (HTTPResponse, error) {
+	if strings.TrimSpace(req.URL) == "" {
+		return HTTPResponse{}, errors.New("wasmguest: http.request URL is required")
+	}
+	if strings.TrimSpace(req.Method) == "" {
+		req.Method = "GET"
+	}
+	var resp HTTPResponse
+	if err := callHost(MethodHTTPRequest, req, &resp); err != nil {
+		return HTTPResponse{}, err
+	}
+	return resp, nil
+}
+
+// StateGet reads a plugin-scoped KV JSON entry by key ("state.get").
+// Returns (nil, nil) when the key does not exist.
+func StateGet(key string) (*StateEntry, error) {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		return nil, errors.New("wasmguest: state.get key is required")
+	}
+	data, err := callHostRaw(MethodStateGet, StateGetRequest{Key: trimmed})
+	if err != nil {
+		return nil, err
+	}
+	trimmedData := bytes.TrimSpace(data)
+	if len(trimmedData) == 0 || bytes.Equal(trimmedData, []byte("null")) {
+		return nil, nil
+	}
+	var entry StateEntry
+	if err := json.Unmarshal(trimmedData, &entry); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode state.get response: %w", err)
+	}
+	return &entry, nil
+}
+
+// StatePut creates or replaces a plugin-scoped JSON KV entry ("state.put").
+func StatePut(key string, value json.RawMessage) error {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		return errors.New("wasmguest: state.put key is required")
+	}
+	if len(bytes.TrimSpace(value)) == 0 || !json.Valid(value) {
+		return errors.New("wasmguest: state.put value must be valid non-empty JSON")
+	}
+	_, err := callHostRaw(MethodStatePut, StatePutRequest{
+		Key:   trimmed,
+		Value: value,
+	})
+	return err
+}
+
+// StateDelete removes a plugin-scoped KV entry by key ("state.delete").
+func StateDelete(key string) error {
+	trimmed := strings.TrimSpace(key)
+	if trimmed == "" {
+		return errors.New("wasmguest: state.delete key is required")
+	}
+	_, err := callHostRaw(MethodStateDelete, StateDeleteRequest{Key: trimmed})
+	return err
+}
+
+// StateList lists plugin-scoped KV entries matching prefix up to limit ("state.list").
+func StateList(prefix string, limit int) ([]StateEntry, error) {
+	if limit < 0 {
+		return nil, errors.New("wasmguest: state.list limit must be non-negative")
+	}
+	data, err := callHostRaw(MethodStateList, StateListRequest{
+		Prefix: strings.TrimSpace(prefix),
+		Limit:  limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
+	if trimmed[0] == '{' {
+		var wrapped struct {
+			Entries []StateEntry `json:"entries"`
+		}
+		if err := json.Unmarshal(trimmed, &wrapped); err != nil {
+			return nil, fmt.Errorf("wasmguest: decode state.list response: %w", err)
+		}
+		return wrapped.Entries, nil
+	}
+	var entries []StateEntry
+	if err := json.Unmarshal(trimmed, &entries); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode state.list response: %w", err)
+	}
+	return entries, nil
+}
+
+// LookupExternalIDs resolves external catalog identifiers against Core Libraries
+// visible under the plugin's grant and the acting profile's Reveal scope
+// ("catalog.lookup_external_ids").
+func LookupExternalIDs(profileID string, ids []ExternalIDQuery) (map[string]string, error) {
+	queryIDs := ids
+	if queryIDs == nil {
+		queryIDs = []ExternalIDQuery{}
+	}
+	data, err := callHostRaw(MethodLookupExternalIDs, ExternalIDLookupRequest{
+		ProfileID: strings.TrimSpace(profileID),
+		IDs:       queryIDs,
+	})
+	if err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return map[string]string{}, nil
+	}
+	var matches map[string]string
+	if err := json.Unmarshal(trimmed, &matches); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode catalog.lookup_external_ids response: %w", err)
+	}
+	if matches == nil {
+		matches = map[string]string{}
+	}
+	return matches, nil
+}
+
+// ListExtensions discovers active child extensions bound to extensionPointID
+// (or all active bindings for the calling parent plugin when extensionPointID is
+// empty) via "extension.list".
+func ListExtensions(extensionPointID string) ([]ExtensionDescriptor, error) {
+	data, err := callHostRaw(MethodExtensionList, ExtensionListRequest{
+		ExtensionPointID: strings.TrimSpace(extensionPointID),
+	})
+	if err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
+	if trimmed[0] == '[' {
+		var list []ExtensionDescriptor
+		if err := json.Unmarshal(trimmed, &list); err != nil {
+			return nil, fmt.Errorf("wasmguest: decode extension.list response: %w", err)
+		}
+		return list, nil
+	}
+	var res ExtensionListResult
+	if err := json.Unmarshal(trimmed, &res); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode extension.list response: %w", err)
+	}
+	return res.Extensions, nil
+}
+
+// InvokeExtension brokers a Core-mediated call into an active bound child
+// extension provider via "extension.invoke".
+func InvokeExtension(childPluginID, extensionPointID, operation string, payload json.RawMessage) (json.RawMessage, error) {
+	childID := strings.TrimSpace(childPluginID)
+	pointID := strings.TrimSpace(extensionPointID)
+	if childID == "" || pointID == "" {
+		return nil, errors.New("wasmguest: extension.invoke childPluginID and extensionPointID are required")
+	}
+	if len(bytes.TrimSpace(payload)) > 0 && !json.Valid(payload) {
+		return nil, errors.New("wasmguest: extension.invoke payload must be valid JSON")
+	}
+	data, err := callHostRaw(MethodExtensionInvoke, ExtensionInvokeRequest{
+		ChildPluginID:    childID,
+		ExtensionPointID: pointID,
+		Operation:        strings.TrimSpace(operation),
+		Payload:          payload,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(data) == 0 {
+		return nil, nil
+	}
+	return append(json.RawMessage(nil), data...), nil
+}
+
+// CatalogSearch searches Reveal-filtered catalog items visible under the
+// plugin's approved read-catalog grant ("catalog.search").
+func CatalogSearch(query, libraryID, profileID string, limit int) ([]CatalogMediaSummary, error) {
+	if limit < 0 {
+		return nil, errors.New("wasmguest: catalog.search limit must be non-negative")
+	}
+	data, err := callHostRaw(MethodCatalogSearch, CatalogSearchRequest{
+		Query:     strings.TrimSpace(query),
+		LibraryID: strings.TrimSpace(libraryID),
+		ProfileID: strings.TrimSpace(profileID),
+		Limit:     limit,
+	})
+	if err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
+	if trimmed[0] == '{' {
+		var wrapped struct {
+			Items   []CatalogMediaSummary `json:"items"`
+			Results []CatalogMediaSummary `json:"results"`
+		}
+		if err := json.Unmarshal(trimmed, &wrapped); err != nil {
+			return nil, fmt.Errorf("wasmguest: decode catalog.search response: %w", err)
+		}
+		if wrapped.Items != nil {
+			return wrapped.Items, nil
+		}
+		return wrapped.Results, nil
+	}
+	var items []CatalogMediaSummary
+	if err := json.Unmarshal(trimmed, &items); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode catalog.search response: %w", err)
+	}
+	return items, nil
+}
+
+// CatalogGetMedia fetches Reveal-filtered metadata for one Media item
+// ("catalog.get_media"). Returns (nil, nil) when the item is missing or hidden
+// by the acting profile's Reveal scope.
+func CatalogGetMedia(mediaID, profileID string) (*CatalogMediaDetail, error) {
+	id := strings.TrimSpace(mediaID)
+	if id == "" {
+		return nil, errors.New("wasmguest: catalog.get_media mediaID is required")
+	}
+	data, err := callHostRaw(MethodCatalogGetMedia, CatalogGetMediaRequest{
+		MediaID:   id,
+		ProfileID: strings.TrimSpace(profileID),
+	})
+	if err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &rawMap); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode catalog.get_media response: %w", err)
+	}
+	if foundRaw, hasFound := rawMap["found"]; hasFound {
+		var found bool
+		if err := json.Unmarshal(foundRaw, &found); err != nil {
+			return nil, fmt.Errorf("wasmguest: decode catalog.get_media response: %w", err)
+		}
+		if !found {
+			return nil, nil
+		}
+		if mediaRaw, ok := rawMap["media"]; ok {
+			trimmed = bytes.TrimSpace(mediaRaw)
+			if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+				return nil, nil
+			}
+		}
+	}
+	var detail CatalogMediaDetail
+	if err := json.Unmarshal(trimmed, &detail); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode catalog.get_media response: %w", err)
+	}
+	return &detail, nil
+}
+
+// CatalogWriteMetadata applies undoable typed metadata field edits on one
+// visible Media item ("catalog.write_metadata", requires write-metadata).
+// Core enforces Reveal scope and never overwrites user-locked fields.
+func CatalogWriteMetadata(mediaID string, fields []MetadataFieldWrite) error {
+	id := strings.TrimSpace(mediaID)
+	if id == "" {
+		return errors.New("wasmguest: catalog.write_metadata mediaID is required")
+	}
+	if len(fields) == 0 {
+		return errors.New("wasmguest: catalog.write_metadata fields are required")
+	}
+	cleaned := make([]MetadataFieldWrite, len(fields))
+	for i, field := range fields {
+		name := strings.TrimSpace(field.Name)
+		fieldType := strings.TrimSpace(field.Type)
+		if name == "" || fieldType == "" {
+			return errors.New("wasmguest: catalog.write_metadata field name and type are required")
+		}
+		if math.IsNaN(field.Number) || math.IsInf(field.Number, 0) {
+			return errors.New("wasmguest: catalog.write_metadata field number must be finite")
+		}
+		field.Name = name
+		field.Type = fieldType
+		cleaned[i] = field
+	}
+	_, err := callHostRaw(MethodCatalogWriteMetadata, CatalogWriteMetadataRequest{
+		MediaID: id,
+		Fields:  cleaned,
+	})
+	return err
+}
+
+// CatalogCreateCollection creates a collection in a visible Library and
+// returns its assigned collectionID ("catalog.create_collection", requires
+// write-collections).
+func CatalogCreateCollection(libraryID, name, description string) (string, error) {
+	libID := strings.TrimSpace(libraryID)
+	if libID == "" {
+		return "", errors.New("wasmguest: catalog.create_collection libraryID is required")
+	}
+	trimmedName := strings.TrimSpace(name)
+	if trimmedName == "" {
+		return "", errors.New("wasmguest: catalog.create_collection name is required")
+	}
+	var resp CatalogCreateCollectionResponse
+	if err := callHost(MethodCatalogCreateCollection, CatalogCreateCollectionRequest{
+		LibraryID:   libID,
+		Name:        trimmedName,
+		Description: strings.TrimSpace(description),
+	}, &resp); err != nil {
+		return "", err
+	}
+	colID := strings.TrimSpace(resp.CollectionID)
+	if colID == "" {
+		colID = strings.TrimSpace(resp.ID)
+	}
+	if colID == "" {
+		return "", errors.New("wasmguest: catalog.create_collection response missing collectionID")
+	}
+	return colID, nil
+}
+
+// CatalogAddCollectionMedia appends visible Media items to an existing
+// collection in the same Library ("catalog.add_collection_media", requires
+// write-collections).
+func CatalogAddCollectionMedia(collectionID string, mediaIDs []string) error {
+	colID := strings.TrimSpace(collectionID)
+	if colID == "" {
+		return errors.New("wasmguest: catalog.add_collection_media collectionID is required")
+	}
+	if len(mediaIDs) == 0 {
+		return errors.New("wasmguest: catalog.add_collection_media mediaIDs are required")
+	}
+	cleaned := make([]string, len(mediaIDs))
+	for i, rawID := range mediaIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			return errors.New("wasmguest: catalog.add_collection_media mediaIDs must not contain blank entries")
+		}
+		cleaned[i] = id
+	}
+	_, err := callHostRaw(MethodCatalogAddCollectionMedia, CatalogAddCollectionMediaRequest{
+		CollectionID: colID,
+		MediaIDs:     cleaned,
+	})
+	return err
+}
+
+// CatalogSetArtwork imports artwork bytes into a named slot on a visible Media
+// item ("catalog.set_artwork", requires write-artwork). Locked artwork slots
+// are never replaced by Core.
+func CatalogSetArtwork(mediaID, slot string, image []byte) error {
+	id := strings.TrimSpace(mediaID)
+	if id == "" {
+		return errors.New("wasmguest: catalog.set_artwork mediaID is required")
+	}
+	trimmedSlot := strings.TrimSpace(slot)
+	if trimmedSlot == "" {
+		return errors.New("wasmguest: catalog.set_artwork slot is required")
+	}
+	if len(image) == 0 {
+		return errors.New("wasmguest: catalog.set_artwork image is required")
+	}
+	_, err := callHostRaw(MethodCatalogSetArtwork, CatalogSetArtworkRequest{
+		MediaID: id,
+		Slot:    trimmedSlot,
+		Image:   image,
+	})
+	return err
+}
+
+// CatalogWriteMarkers persists plugin-detected timeline point or range markers
+// on a visible Media item ("catalog.write_markers", requires write-metadata).
+// Manual user markers always win in Core and are never overwritten.
+func CatalogWriteMarkers(mediaID, method string, markers []MarkerWrite) error {
+	id := strings.TrimSpace(mediaID)
+	if id == "" {
+		return errors.New("wasmguest: catalog.write_markers mediaID is required")
+	}
+	trimmedMethod := strings.TrimSpace(method)
+	if trimmedMethod == "" {
+		return errors.New("wasmguest: catalog.write_markers method is required")
+	}
+	if len(markers) == 0 {
+		return errors.New("wasmguest: catalog.write_markers markers are required")
+	}
+	for _, m := range markers {
+		if math.IsNaN(m.StartSeconds) || math.IsInf(m.StartSeconds, 0) || m.StartSeconds < 0 {
+			return errors.New("wasmguest: catalog.write_markers startSeconds must be finite and >= 0")
+		}
+		if m.EndSeconds != nil && (math.IsNaN(*m.EndSeconds) || math.IsInf(*m.EndSeconds, 0) || *m.EndSeconds <= m.StartSeconds) {
+			return errors.New("wasmguest: catalog.write_markers endSeconds must be finite and > startSeconds")
+		}
+		if math.IsNaN(m.Confidence) || math.IsInf(m.Confidence, 0) || m.Confidence < 0 || m.Confidence > 1 {
+			return errors.New("wasmguest: catalog.write_markers confidence must be in [0, 1]")
+		}
+	}
+	_, err := callHostRaw(MethodCatalogWriteMarkers, CatalogWriteMarkersRequest{
+		MediaID: id,
+		Method:  trimmedMethod,
+		Markers: markers,
+	})
+	return err
+}
+
+// PlaybackReadState reads one Profile's playback progress and watched state
+// for a visible Media item ("playback.read_state", requires
+// read-playback-state). Returns (nil, nil) when no playback state is returned.
+func PlaybackReadState(profileID, mediaID string) (*PlaybackState, error) {
+	id := strings.TrimSpace(mediaID)
+	if id == "" {
+		return nil, errors.New("wasmguest: playback.read_state mediaID is required")
+	}
+	data, err := callHostRaw(MethodPlaybackReadState, PlaybackReadStateRequest{
+		ProfileID: strings.TrimSpace(profileID),
+		MediaID:   id,
+	})
+	if err != nil {
+		return nil, err
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil, nil
+	}
+	var state PlaybackState
+	if err := json.Unmarshal(trimmed, &state); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode playback.read_state response: %w", err)
+	}
+	return &state, nil
+}
+
+// PlaybackSetWatched marks one visible Media item watched or unwatched for one
+// approved Profile ("playback.set_watched", requires write-watch-state).
+func PlaybackSetWatched(profileID, mediaID string, watched bool) error {
+	id := strings.TrimSpace(mediaID)
+	if id == "" {
+		return errors.New("wasmguest: playback.set_watched mediaID is required")
+	}
+	_, err := callHostRaw(MethodPlaybackSetWatched, PlaybackSetWatchedRequest{
+		ProfileID: strings.TrimSpace(profileID),
+		MediaID:   id,
+		Watched:   watched,
+	})
+	return err
+}
+
+func callHost(method string, payload any, out any) error {
+	data, err := callHostRaw(method, payload)
+	if err != nil {
+		return err
+	}
+	if out == nil {
+		return nil
+	}
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	if err := json.Unmarshal(trimmed, out); err != nil {
+		return fmt.Errorf("wasmguest: decode %s response: %w", method, err)
+	}
+	return nil
+}
+
+func callHostRaw(method string, payload any) (json.RawMessage, error) {
+	var rawPayload json.RawMessage
+	if payload != nil {
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			return nil, fmt.Errorf("wasmguest: encode %s request: %w", method, err)
+		}
+		rawPayload = encoded
+	}
+	reqBytes, err := json.Marshal(HostCallRequest{
+		Method:  method,
+		Payload: rawPayload,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("wasmguest: encode %s envelope: %w", method, err)
+	}
+	rawResp, err := rawHostCall(reqBytes)
+	if err != nil {
+		return nil, err
+	}
+	var resp HostCallResponse
+	if err := json.Unmarshal(rawResp, &resp); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode %s host reply: %w", method, err)
+	}
+	if !resp.OK {
+		msg := strings.TrimSpace(resp.Error)
+		if msg == "" {
+			msg = "host call failed"
+		}
+		return nil, fmt.Errorf("wasmguest: %s: %s", method, msg)
+	}
+	return resp.Data, nil
+}

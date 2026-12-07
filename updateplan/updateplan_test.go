@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/beamfall/plugin-sdk/internal/semver"
 )
 
 const fixtureDigest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -270,11 +272,11 @@ func TestSemVerValidationAndPrecedence(t *testing.T) {
 		"1.0.0",
 	}
 	for index := 1; index < len(ordered); index++ {
-		if compareVersion(mustVersion(ordered[index-1]), mustVersion(ordered[index])) >= 0 {
+		if semver.Compare(ordered[index-1], ordered[index]) >= 0 {
 			t.Fatalf("SemVer precedence %q !< %q", ordered[index-1], ordered[index])
 		}
 	}
-	if compareVersion(mustVersion("1.0.0+build.1"), mustVersion("1.0.0+build.2")) != 0 {
+	if semver.Compare("1.0.0+build.1", "1.0.0+build.2") != 0 {
 		t.Fatal("build metadata affected SemVer precedence")
 	}
 	for _, invalid := range []string{"", "1", "1.0", "01.0.0", "1.00.0", "1.0.0-01", "1.0.0-", "1.0.0+", "1.0.0+bad_value"} {

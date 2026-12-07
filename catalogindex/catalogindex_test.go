@@ -475,10 +475,34 @@ func TestShippedCatalogContainsOnlyFirstPartyPlugins(t *testing.T) {
 	}
 }
 
-func TestValidationRejectsNonFirstPartyPlugin(t *testing.T) {
-	raw := buildDoc(t, fixtureOpts{entry: func(e *Entry) { e.PluginID = "third-party-example" }})
-	if _, err := ParseAndVerify(raw, fixtureRoots(), 0); !errors.Is(err, ErrInvalid) {
+func TestValidationRejectsNonFirstPartyPluginByDefaultAndAllowsThirdPartyWithOption(t *testing.T) {
+	for _, firstPartyID := range []string{"adult", "audiobook", "enrichment", "familyarchive", "filmtv", "karaoke", "livetv", "music", "photos", "podcasts", "requests"} {
+		raw := buildDoc(t, fixtureOpts{
+			entry: func(e *Entry) { e.PluginID = firstPartyID },
+			index: func(i *Index) { i.Entries = i.Entries[:1] },
+		})
+		if _, err := ParseAndVerify(raw, fixtureRoots(), 0); err != nil {
+			t.Fatalf("ParseAndVerify rejected first-party plugin %q: %v", firstPartyID, err)
+		}
+	}
+
+	rawThirdParty := buildDoc(t, fixtureOpts{entry: func(e *Entry) { e.PluginID = "community-comics" }})
+	if _, err := ParseAndVerify(rawThirdParty, fixtureRoots(), 0); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("ParseAndVerify error = %v, want %v", err, ErrInvalid)
+	}
+	idx, err := ParseAndVerifyWithOptions(rawThirdParty, fixtureRoots(), 0, VerifyOptions{AllowThirdParty: true})
+	if err != nil {
+		t.Fatalf("ParseAndVerifyWithOptions(AllowThirdParty) error = %v", err)
+	}
+	if len(idx.Entries) == 0 || idx.Entries[0].PluginID != "community-comics" {
+		t.Fatalf("unexpected entries = %#v", idx.Entries)
+	}
+
+	for _, badID := range []string{"../evil", "Bad_ID", "-leading-dash", strings.Repeat("a", maxCatalogPluginIDBytes+1)} {
+		rawBad := buildDoc(t, fixtureOpts{entry: func(e *Entry) { e.PluginID = badID }})
+		if _, err := ParseAndVerifyWithOptions(rawBad, fixtureRoots(), 0, VerifyOptions{AllowThirdParty: true}); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("AllowThirdParty accepted malformed plugin ID %q (err=%v)", badID, err)
+		}
 	}
 }
 

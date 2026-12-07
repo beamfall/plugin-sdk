@@ -13,8 +13,9 @@ import (
 	"regexp"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
+
+	"github.com/beamfall/plugin-sdk/internal/semver"
 )
 
 const (
@@ -188,7 +189,7 @@ func Resolve(target Target, requests []Request, candidates []Release) (Plan, err
 			return Plan{}, fmt.Errorf("%w: duplicate release %s %s", ErrInvalid, normalized.ModuleID, normalized.Version)
 		}
 		for _, existing := range byModule[normalized.ModuleID] {
-			if compareVersion(mustVersion(existing.Version), mustVersion(normalized.Version)) == 0 {
+			if semver.Compare(existing.Version, normalized.Version) == 0 {
 				return Plan{}, fmt.Errorf("%w: ambiguous SemVer-equivalent release %s %s", ErrInvalid, normalized.ModuleID, normalized.Version)
 			}
 		}
@@ -200,7 +201,7 @@ func Resolve(target Target, requests []Request, candidates []Release) (Plan, err
 	}
 	for moduleID := range byModule {
 		slices.SortFunc(byModule[moduleID], func(a, b Release) int {
-			return -compareVersion(mustVersion(a.Version), mustVersion(b.Version))
+			return -semver.Compare(a.Version, b.Version)
 		})
 	}
 
@@ -610,28 +611,15 @@ func validIdentifier(value string) bool {
 }
 
 func validRange(value VersionRange) bool {
-	if !validVersion(value.Floor) || !validVersion(value.Ceiling) {
-		return false
-	}
-	floor, floorOK := parseVersion(value.Floor)
-	ceiling, ceilingOK := parseVersion(value.Ceiling)
-	return floorOK && ceilingOK && compareVersion(floor, ceiling) <= 0
+	return validVersion(value.Floor) && validVersion(value.Ceiling) && semver.Compare(value.Floor, value.Ceiling) <= 0
 }
 
 func validVersion(value string) bool {
-	if value == "" || len(value) > MaxIdentifierBytes {
-		return false
-	}
-	_, ok := parseVersion(value)
-	return ok
+	return value != "" && len(value) <= MaxIdentifierBytes && semver.Valid(value)
 }
 
 func rangeContains(value VersionRange, candidate string) bool {
-	parsed, ok := parseVersion(candidate)
-	if !ok {
-		return false
-	}
-	return compareVersion(mustVersion(value.Floor), parsed) <= 0 && compareVersion(parsed, mustVersion(value.Ceiling)) <= 0
+	return validVersion(candidate) && semver.Compare(value.Floor, candidate) <= 0 && semver.Compare(candidate, value.Ceiling) <= 0
 }
 
 func validPermissions(values []string) bool {
@@ -692,124 +680,7 @@ func cloneSelected(selected map[string]Release) map[string]Release {
 	return out
 }
 
-type version struct {
-	core       [3]uint64
-	prerelease []string
+func isPrerelease(value string) bool {
+	beforePlus, _, _ := strings.Cut(value, "+")
+	return strings.Contains(beforePlus, "-")
 }
-
-func mustVersion(value string) version {
-	parsed, ok := parseVersion(value)
-	if !ok {
-		panic("validated SemVer became invalid")
-	}
-	return parsed
-}
-
-func parseVersion(value string) (version, bool) {
-	main := value
-	if plus := strings.IndexByte(main, '+'); plus >= 0 {
-		if plus == len(main)-1 || !validIdentifiers(main[plus+1:], false) {
-			return version{}, false
-		}
-		main = main[:plus]
-	}
-	var prerelease []string
-	if dash := strings.IndexByte(main, '-'); dash >= 0 {
-		if dash == len(main)-1 || !validIdentifiers(main[dash+1:], true) {
-			return version{}, false
-		}
-		prerelease = strings.Split(main[dash+1:], ".")
-		main = main[:dash]
-	}
-	parts := strings.Split(main, ".")
-	if len(parts) != 3 {
-		return version{}, false
-	}
-	var parsed version
-	parsed.prerelease = prerelease
-	for index, part := range parts {
-		if part == "" || len(part) > 1 && part[0] == '0' {
-			return version{}, false
-		}
-		number, err := strconv.ParseUint(part, 10, 64)
-		if err != nil {
-			return version{}, false
-		}
-		parsed.core[index] = number
-	}
-	return parsed, true
-}
-
-func validIdentifiers(value string, numericNoLeadingZero bool) bool {
-	for _, part := range strings.Split(value, ".") {
-		if part == "" {
-			return false
-		}
-		numeric := true
-		for _, r := range part {
-			if (r < '0' || r > '9') && (r < 'A' || r > 'Z') && (r < 'a' || r > 'z') && r != '-' {
-				return false
-			}
-			if r < '0' || r > '9' {
-				numeric = false
-			}
-		}
-		if numericNoLeadingZero && numeric && len(part) > 1 && part[0] == '0' {
-			return false
-		}
-	}
-	return true
-}
-
-func compareVersion(a, b version) int {
-	for index := range a.core {
-		if a.core[index] < b.core[index] {
-			return -1
-		}
-		if a.core[index] > b.core[index] {
-			return 1
-		}
-	}
-	if len(a.prerelease) == 0 && len(b.prerelease) == 0 {
-		return 0
-	}
-	if len(a.prerelease) == 0 {
-		return 1
-	}
-	if len(b.prerelease) == 0 {
-		return -1
-	}
-	for index := 0; index < len(a.prerelease) && index < len(b.prerelease); index++ {
-		left, right := a.prerelease[index], b.prerelease[index]
-		if left == right {
-			continue
-		}
-		leftNumeric := allDigits(left)
-		rightNumeric := allDigits(right)
-		switch {
-		case leftNumeric && rightNumeric:
-			if len(left) < len(right) || len(left) == len(right) && left < right {
-				return -1
-			}
-			return 1
-		case leftNumeric:
-			return -1
-		case rightNumeric:
-			return 1
-		default:
-			return strings.Compare(left, right)
-		}
-	}
-	return len(a.prerelease) - len(b.prerelease)
-}
-
-func allDigits(value string) bool {
-	for _, r := range value {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return value != ""
-}
-
-func isPrerelease(value string) bool { return len(mustVersion(value).prerelease) != 0 }

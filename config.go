@@ -1,22 +1,150 @@
 package sdk
 
+import (
+	"fmt"
+	"math"
+	"net/url"
+	"regexp"
+	"slices"
+	"strconv"
+	"unicode/utf8"
+)
+
+const maxConfigFieldTextLength = 4096
+
+var configScopes = []string{"server", "library", "profile"}
+
+// ConfigScopes returns the closed config field scope vocabulary.
+func ConfigScopes() []string { return copySlice(configScopes) }
+
+// ConfigCondition declares when a ConfigFieldSpec is active/visible based on
+// another field's effective value within the same config slice.
+type ConfigCondition struct {
+	Field  string `json:"field"`
+	Equals string `json:"equals"`
+}
+
 // ConfigFieldSpec declares one operator-editable configuration field of a
 // plugin (or one input field of an ActionSpec). Its Type reuses the small
 // FieldTypes vocabulary so clients already know how to render and validate the
 // value shape.
 type ConfigFieldSpec struct {
-	Name     string
-	Type     string
-	Label    LocaleString
-	Required bool
-	Default  string
-	Options  []ConfigOption
+	Name        string
+	Type        string
+	Label       LocaleString
+	Required    bool
+	Default     string
+	Options     []ConfigOption
+	Description LocaleString     `json:",omitempty"`
+	Group       string           `json:",omitempty"`
+	Scopes      []string         `json:",omitempty"`
+	Advanced    bool             `json:",omitempty"`
+	Min         *float64         `json:",omitempty"`
+	Max         *float64         `json:",omitempty"`
+	Pattern     string           `json:",omitempty"`
+	MaxLength   int              `json:",omitempty"`
+	VisibleWhen *ConfigCondition `json:",omitempty"`
 }
 
 // ConfigOption constrains a config field to one selectable value.
 type ConfigOption struct {
 	Value string
 	Label LocaleString
+}
+
+// EffectiveConfigScopes returns field.Scopes when declared, or ["server"] by
+// default when omitted.
+func EffectiveConfigScopes(field ConfigFieldSpec) []string {
+	if len(field.Scopes) == 0 {
+		return []string{"server"}
+	}
+	return copySlice(field.Scopes)
+}
+
+// ConfigFieldAllowsScope reports whether field may be configured at scope.
+func ConfigFieldAllowsScope(field ConfigFieldSpec, scope string) bool {
+	return slices.Contains(EffectiveConfigScopes(field), scope)
+}
+
+// ValidateConfigFieldValue checks whether raw satisfies field's declared type,
+// required constraint, option list, numeric bounds, rune length, and pattern.
+func ValidateConfigFieldValue(field ConfigFieldSpec, raw string) error {
+	if raw == "" {
+		if field.Required {
+			return fmt.Errorf("%s is required", field.Name)
+		}
+		return nil
+	}
+	if err := validateFieldTypeSyntax(field.Type, raw); err != nil {
+		return fmt.Errorf("%s: %w", field.Name, err)
+	}
+	if len(field.Options) > 0 {
+		matched := false
+		for _, opt := range field.Options {
+			if opt.Value == raw {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return fmt.Errorf("%s must match one of the declared options", field.Name)
+		}
+	}
+	if field.Type == "number" {
+		n, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+			return fmt.Errorf("%s must be a finite number", field.Name)
+		}
+		if field.Min != nil && n < *field.Min {
+			return fmt.Errorf("%s must be >= %g", field.Name, *field.Min)
+		}
+		if field.Max != nil && n > *field.Max {
+			return fmt.Errorf("%s must be <= %g", field.Name, *field.Max)
+		}
+	}
+	if (field.Type == "text" || field.Type == "url") && field.MaxLength > 0 {
+		if utf8.RuneCountInString(raw) > field.MaxLength {
+			return fmt.Errorf("%s exceeds maxLength %d", field.Name, field.MaxLength)
+		}
+	}
+	if field.Type == "text" && field.Pattern != "" {
+		re, err := regexp.Compile(field.Pattern)
+		if err != nil {
+			return fmt.Errorf("%s pattern is invalid: %w", field.Name, err)
+		}
+		if !re.MatchString(raw) {
+			return fmt.Errorf("%s does not match pattern", field.Name)
+		}
+	}
+	return nil
+}
+
+func validateFieldTypeSyntax(fieldType, raw string) error {
+	switch fieldType {
+	case "flag":
+		if raw != "true" && raw != "false" && raw != "1" && raw != "0" {
+			return fmt.Errorf("must be true, false, 1, or 0")
+		}
+	case "number":
+		n, err := strconv.ParseFloat(raw, 64)
+		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
+			return fmt.Errorf("must be a finite number")
+		}
+	case "date":
+		if _, ok := parseFilterTime(raw); !ok {
+			return fmt.Errorf("must be an RFC3339 timestamp or YYYY-MM-DD date")
+		}
+	case "url":
+		parsed, err := url.Parse(raw)
+		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+			return fmt.Errorf("must be an http or https URL")
+		}
+	case "text":
+		return nil
+	default:
+		return fmt.Errorf("unknown field type %q", fieldType)
+	}
+	return nil
 }
 
 var permissionKinds = []string{

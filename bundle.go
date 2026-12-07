@@ -6,7 +6,7 @@ import "github.com/beamfall/plugin-sdk/scrobble"
 type ID string
 
 // Version is the exact SDK semver identity embedded by a Core build.
-const Version = "0.5.1"
+const Version = "0.6.0"
 
 var storeSensitivities = []string{"adult", "acquisition-adjacent"}
 
@@ -239,6 +239,10 @@ type Bundle struct {
 	// Extends binds this child plugin to one extension point on a parent
 	// plugin. A bundle declaring Extends must not declare ExtensionPoints.
 	Extends *ExtensionBindingSpec `json:",omitempty"`
+	// Surfaces declares optional host-rendered declarative template bindings
+	// across fixed placements (core-204). Plugins supply bounded data only,
+	// never HTML, scripts, styles, or custom views.
+	Surfaces []SurfaceSpec `json:",omitempty"`
 }
 
 // PartyTerms names the parts of core's generic party session (ADR-0237) for

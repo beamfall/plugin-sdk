@@ -34,6 +34,7 @@ no telemetry.
 | [`catalogindex`](docs/reference/catalogindex.md) | Offline Ed25519 verification and local filtering of the signed plugin catalog index. No network I/O. |
 | [`compatibility`](docs/reference/compatibility.md) | The recorded compatibility matrix: which exact first-party plugin artifact passed conformance against which SDK version, and `Verify` to check a bundle against it. |
 | [`updateplan`](docs/reference/updateplan.md) | Pure offline resolution of already-authenticated, digest-bound plugin releases into a deterministic dependency plan, including typed child-extension authority checks. No network I/O or activation. |
+| [`wasmguest`](docs/reference/wasmguest.md) | Pure-stdlib portable WASM Guest SDK for `wasm-wasi-v1` addons: ABI v1 request/response dispatch (`parse_filename`, `score_candidate`, batch scan ops, `run_action`, `format_webhook`, `surface_query`/`action` with contextual `entity-detail` IDs, `handle_extension`, `subtitle_search`/`download`, `run_scheduled_task`, `on_event`, `metadata_search`/`fetch`), typed `beamfall_host` RPC helpers (`log`, `http.request` with zero-exposure secret injection, KV `state.*`, `catalog.*` reads/writes/collections/artwork/markers, `playback.*` read/watched, `extension.*`), and `SetTestHostCall` for native unit testing. |
 
 Use `$` for a bare JSON array in a scraper's `CandidatesPath` or child listing
 `ItemsPath`. A terminal predicate such as `data.rows[?kind.type=primary]` keeps
@@ -45,7 +46,7 @@ for predicate comparisons and scalar mappings.
 A plugin is its own Go module. Require the SDK by tag:
 
 ```sh
-go get github.com/beamfall/plugin-sdk@v0.5.1
+go get github.com/beamfall/plugin-sdk@v0.6.0
 ```
 
 Declare a `Bundle` and implement the scan seam. This is a complete plugin for home video clips
@@ -67,8 +68,8 @@ import (
 var Bundle = sdk.Bundle{
 	ID:           "clips",
 	Version:      "0.1.0",
-	SDKFloor:     "0.5.1",
-	SDKCeiling:   "0.5.1",
+	SDKFloor:     "0.6.0",
+	SDKCeiling:   "0.6.0",
 	DisplayName:  sdk.L("Home Clips"),
 	MediaLabel:   sdk.L("Clip"),
 	MediaClasses: []string{"video"},
@@ -146,8 +147,9 @@ the [registry admission runbook](docs/registry-admission-runbook.md) for what ad
 - API reference, generated from the Go doc comments: [`sdk`](docs/reference/sdk.md),
   [`sdktest`](docs/reference/sdktest.md), [`scrobble`](docs/reference/scrobble.md),
   [`catalogindex`](docs/reference/catalogindex.md),
-  [`compatibility`](docs/reference/compatibility.md), and
-  [`updateplan`](docs/reference/updateplan.md).
+  [`compatibility`](docs/reference/compatibility.md),
+  [`updateplan`](docs/reference/updateplan.md), and
+  [`wasmguest`](docs/reference/wasmguest.md).
 - [Registry admission runbook](docs/registry-admission-runbook.md): the mechanical gates
   (`sdktest.Admit`, including the signed legal-metadata gate) and the manual legality and malware
   review.

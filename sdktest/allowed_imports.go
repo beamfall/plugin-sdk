@@ -201,6 +201,10 @@ func checkAllowedImports(root string) error {
 				return filepath.SkipDir
 			case strings.HasPrefix(name, ".") && file != root:
 				return filepath.SkipDir
+			case file != root:
+				if _, statErr := os.Stat(filepath.Join(file, "go.mod")); statErr == nil {
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		}
