@@ -281,6 +281,311 @@ func TestValidateBundleSurfaces(t *testing.T) {
 			},
 			want: `must name an entityKind`,
 		},
+		{
+			name: "entity-detail with undeclared entityKind",
+			mutate: func(b *Bundle) {
+				b.Surfaces = []SurfaceSpec{{
+					ID:                 "detail-view",
+					Placement:          "entity-detail",
+					TemplateID:         "catalog.detail",
+					TemplateVersionMin: "1.0",
+					TemplateVersionMax: "1.0",
+					EntityKind:         "missing-kind",
+				}}
+			},
+			want: `undeclared entity kind "missing-kind"`,
+		},
+		{
+			name: "non-entity-detail with entityKind",
+			mutate: func(b *Bundle) {
+				b.EntityKinds = []EntityKind{{Name: "genre", Archetype: "category"}}
+				b.Surfaces[0].EntityKind = "genre"
+			},
+			want: `must not set entityKind`,
+		},
+		{
+			name: "media-feed entityFilter undeclared kind",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[1].Source = &SourceSpec{
+					Kind:         "all-items",
+					EntityFilter: &EntityFilter{Kind: "genre", Name: "Drama"},
+				}
+			},
+			want: `entity filter names undeclared entity kind "genre"`,
+		},
+		{
+			name: "entity-feed undeclared entityKind",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[1] = SurfaceSlotBinding{
+					Slot:   "content",
+					Kind:   "entity-feed",
+					Source: &SourceSpec{Kind: "entity-items", EntityKind: "genre"},
+				}
+			},
+			want: `lists undeclared entity kind "genre"`,
+		},
+		{
+			name: "duplicate actionIDs in action-list",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[2].ActionIDs = []string{"sync", "sync"}
+			},
+			want: `duplicates action "sync"`,
+		},
+		{
+			name: "stray copy on media-feed",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[1].Copy = L("unexpected")
+			},
+			want: `kind "media-feed" must not set copy`,
+		},
+		{
+			name: "stray actionIDs on media-feed",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[1].ActionIDs = []string{"sync"}
+			},
+			want: `kind "media-feed" must not set actionIDs`,
+		},
+		{
+			name: "stray configGroup on entity-feed",
+			mutate: func(b *Bundle) {
+				b.EntityKinds = []EntityKind{{Name: "genre", Archetype: "category"}}
+				b.Surfaces[0].Slots[1] = SurfaceSlotBinding{
+					Slot:        "content",
+					Kind:        "entity-feed",
+					Source:      &SourceSpec{Kind: "entity-items", EntityKind: "genre"},
+					ConfigGroup: "connection",
+				}
+			},
+			want: `kind "entity-feed" must not set configGroup`,
+		},
+		{
+			name: "stray source on copy",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[0].Source = &SourceSpec{Kind: "all-items"}
+			},
+			want: `kind "copy" must not set source`,
+		},
+		{
+			name: "stray actionIDs on copy",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[0].ActionIDs = []string{"sync"}
+			},
+			want: `kind "copy" must not set actionIDs`,
+		},
+		{
+			name: "stray configGroup on copy",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[0].ConfigGroup = "connection"
+			},
+			want: `kind "copy" must not set configGroup`,
+		},
+		{
+			name: "stray limit on copy",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[0].Limit = 5
+			},
+			want: `kind "copy" must not set limit`,
+		},
+		{
+			name: "stray copy on action-list",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[2].Copy = L("unexpected")
+			},
+			want: `kind "action-list" must not set copy`,
+		},
+		{
+			name: "stray source on action-list",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[2].Source = &SourceSpec{Kind: "all-items"}
+			},
+			want: `kind "action-list" must not set source`,
+		},
+		{
+			name: "stray configGroup on action-list",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[2].ConfigGroup = "connection"
+			},
+			want: `kind "action-list" must not set configGroup`,
+		},
+		{
+			name: "stray limit on action-list",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[2].Limit = 4
+			},
+			want: `kind "action-list" must not set limit`,
+		},
+		{
+			name: "stray copy on config-form",
+			mutate: func(b *Bundle) {
+				b.Surfaces[1].Slots[0].Copy = L("unexpected")
+			},
+			want: `kind "config-form" must not set copy`,
+		},
+		{
+			name: "stray source on config-form",
+			mutate: func(b *Bundle) {
+				b.Surfaces[1].Slots[0].Source = &SourceSpec{Kind: "all-items"}
+			},
+			want: `kind "config-form" must not set source`,
+		},
+		{
+			name: "stray actionIDs on config-form",
+			mutate: func(b *Bundle) {
+				b.Surfaces[1].Slots[0].ActionIDs = []string{"sync"}
+			},
+			want: `kind "config-form" must not set actionIDs`,
+		},
+		{
+			name: "stray limit on config-form",
+			mutate: func(b *Bundle) {
+				b.Surfaces[1].Slots[0].Limit = 10
+			},
+			want: `kind "config-form" must not set limit`,
+		},
+		{
+			name: "stray source on status-rows",
+			mutate: func(b *Bundle) {
+				b.Surfaces = []SurfaceSpec{{
+					ID:                 "plugin-health",
+					Placement:          "status-detail",
+					TemplateID:         "plugin.status",
+					TemplateVersionMin: "1.0",
+					TemplateVersionMax: "1.0",
+					Slots: []SurfaceSlotBinding{{
+						Slot:   "rows",
+						Kind:   "status-rows",
+						Source: &SourceSpec{Kind: "all-items"},
+					}},
+				}}
+			},
+			want: `kind "status-rows" must not set source`,
+		},
+		{
+			name: "stray copy on status-rows",
+			mutate: func(b *Bundle) {
+				b.Surfaces = []SurfaceSpec{{
+					ID:                 "plugin-health",
+					Placement:          "status-detail",
+					TemplateID:         "plugin.status",
+					TemplateVersionMin: "1.0",
+					TemplateVersionMax: "1.0",
+					Slots: []SurfaceSlotBinding{{
+						Slot: "rows",
+						Kind: "status-rows",
+						Copy: L("unexpected"),
+					}},
+				}}
+			},
+			want: `kind "status-rows" must not set copy`,
+		},
+		{
+			name: "stray actionIDs on status-rows",
+			mutate: func(b *Bundle) {
+				b.Surfaces = []SurfaceSpec{{
+					ID:                 "plugin-health",
+					Placement:          "status-detail",
+					TemplateID:         "plugin.status",
+					TemplateVersionMin: "1.0",
+					TemplateVersionMax: "1.0",
+					Slots: []SurfaceSlotBinding{{
+						Slot:      "rows",
+						Kind:      "status-rows",
+						ActionIDs: []string{"sync"},
+					}},
+				}}
+			},
+			want: `kind "status-rows" must not set actionIDs`,
+		},
+		{
+			name: "stray configGroup on status-rows",
+			mutate: func(b *Bundle) {
+				b.Surfaces = []SurfaceSpec{{
+					ID:                 "plugin-health",
+					Placement:          "status-detail",
+					TemplateID:         "plugin.status",
+					TemplateVersionMin: "1.0",
+					TemplateVersionMax: "1.0",
+					Slots: []SurfaceSlotBinding{{
+						Slot:        "rows",
+						Kind:        "status-rows",
+						ConfigGroup: "connection",
+					}},
+				}}
+			},
+			want: `kind "status-rows" must not set configGroup`,
+		},
+		{
+			name: "stray source on cue-track",
+			mutate: func(b *Bundle) {
+				b.Surfaces = []SurfaceSpec{{
+					ID:                 "companion-cues",
+					Placement:          "playback-companion",
+					TemplateID:         "playback.companion",
+					TemplateVersionMin: "1.0",
+					TemplateVersionMax: "1.0",
+					Slots: []SurfaceSlotBinding{{
+						Slot:   "cues",
+						Kind:   "cue-track",
+						Source: &SourceSpec{Kind: "all-items"},
+					}},
+				}}
+			},
+			want: `kind "cue-track" must not set source`,
+		},
+		{
+			name: "stray copy on cue-track",
+			mutate: func(b *Bundle) {
+				b.Surfaces = []SurfaceSpec{{
+					ID:                 "companion-cues",
+					Placement:          "playback-companion",
+					TemplateID:         "playback.companion",
+					TemplateVersionMin: "1.0",
+					TemplateVersionMax: "1.0",
+					Slots: []SurfaceSlotBinding{{
+						Slot: "cues",
+						Kind: "cue-track",
+						Copy: L("unexpected"),
+					}},
+				}}
+			},
+			want: `kind "cue-track" must not set copy`,
+		},
+		{
+			name: "stray actionIDs on cue-track",
+			mutate: func(b *Bundle) {
+				b.Surfaces = []SurfaceSpec{{
+					ID:                 "companion-cues",
+					Placement:          "playback-companion",
+					TemplateID:         "playback.companion",
+					TemplateVersionMin: "1.0",
+					TemplateVersionMax: "1.0",
+					Slots: []SurfaceSlotBinding{{
+						Slot:      "cues",
+						Kind:      "cue-track",
+						ActionIDs: []string{"sync"},
+					}},
+				}}
+			},
+			want: `kind "cue-track" must not set actionIDs`,
+		},
+		{
+			name: "stray configGroup on cue-track",
+			mutate: func(b *Bundle) {
+				b.Surfaces = []SurfaceSpec{{
+					ID:                 "companion-cues",
+					Placement:          "playback-companion",
+					TemplateID:         "playback.companion",
+					TemplateVersionMin: "1.0",
+					TemplateVersionMax: "1.0",
+					Slots: []SurfaceSlotBinding{{
+						Slot:        "cues",
+						Kind:        "cue-track",
+						ConfigGroup: "connection",
+					}},
+				}}
+			},
+			want: `kind "cue-track" must not set configGroup`,
+		},
 	}
 
 	for _, tc := range cases {
@@ -289,5 +594,96 @@ func TestValidateBundleSurfaces(t *testing.T) {
 			tc.mutate(&cand)
 			wantBundleError(t, cand, tc.want)
 		})
+	}
+}
+
+func TestValidateSurfaceBindingsEntityFilterStatusRowsAndCueTrack(t *testing.T) {
+	b := validSurfaceBundle()
+	b.EntityKinds = []EntityKind{
+		{Name: "genre", Archetype: "category"},
+		{Name: "artist", Archetype: "person"},
+	}
+	b.CreditRoles = []CreditRoleSpec{
+		{ID: "composer", Label: L("Composer")},
+	}
+	b.MediaFields = []FieldSpec{
+		{Name: "mood", Type: "text", Label: L("Mood")},
+	}
+	b.Surfaces = []SurfaceSpec{
+		{
+			ID:                 "browse-with-filters",
+			Placement:          "library-home",
+			TemplateID:         "catalog.browse",
+			TemplateVersionMin: "1.0",
+			TemplateVersionMax: "1.0",
+			Slots: []SurfaceSlotBinding{
+				{
+					Slot:  "content",
+					Kind:  "media-feed",
+					Title: L("Filtered"),
+					Source: &SourceSpec{
+						Kind:         "all-items",
+						FieldFilters: map[string]any{"mood": "calm"},
+						EntityFilter: &EntityFilter{Kind: "genre", Name: "Ambient"},
+					},
+					Limit: 12,
+				},
+				{
+					Slot:  "content",
+					Kind:  "entity-feed",
+					Title: L("Composers"),
+					Source: &SourceSpec{
+						Kind:       "entity-items",
+						EntityKind: "artist",
+						CreditRole: "composer",
+					},
+					Limit: 20,
+				},
+			},
+		},
+		{
+			ID:                 "artist-detail",
+			Placement:          "entity-detail",
+			TemplateID:         "catalog.detail",
+			TemplateVersionMin: "1.0",
+			TemplateVersionMax: "1.0",
+			EntityKind:         "artist",
+			Slots: []SurfaceSlotBinding{
+				{Slot: "status", Kind: "status-rows", Title: L("Sync Status"), Limit: 5},
+			},
+		},
+		{
+			ID:                 "plugin-status-view",
+			Placement:          "status-detail",
+			TemplateID:         "plugin.status",
+			TemplateVersionMin: "1.0",
+			TemplateVersionMax: "1.0",
+			Slots: []SurfaceSlotBinding{
+				{Slot: "rows", Kind: "status-rows", Title: L("Health"), Limit: 10},
+			},
+		},
+		{
+			ID:                 "job-progress",
+			Placement:          "job-detail",
+			TemplateID:         "plugin.job-detail",
+			TemplateVersionMin: "1.0",
+			TemplateVersionMax: "1.0",
+			Slots: []SurfaceSlotBinding{
+				{Slot: "progress", Kind: "status-rows", Limit: 8},
+			},
+		},
+		{
+			ID:                 "companion-view",
+			Placement:          "playback-companion",
+			TemplateID:         "playback.companion",
+			TemplateVersionMin: "1.0",
+			TemplateVersionMax: "1.0",
+			Slots: []SurfaceSlotBinding{
+				{Slot: "cues", Kind: "cue-track", Title: L("Lyrics"), Limit: 50},
+			},
+		},
+	}
+	if err := ValidateBundle(b); err != nil {
+		t.Fatalf("valid surfaces with entityFilter, entity-feed, status-rows, and cue-track rejected: %v", err)
 	}
 }

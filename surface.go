@@ -483,6 +483,30 @@ func validateSurfaceSlots(
 	return nil
 }
 
+func validateSurfaceBindingAllowedFields(pluginID ID, surfaceID string, binding SurfaceSlotBinding) error {
+	if binding.Kind != "copy" && len(binding.Copy) > 0 {
+		return fmt.Errorf("plugin %s: surface %q slot %q kind %q must not set copy", pluginID, surfaceID, binding.Slot, binding.Kind)
+	}
+	if binding.Kind != "media-feed" && binding.Kind != "entity-feed" && binding.Source != nil {
+		return fmt.Errorf("plugin %s: surface %q slot %q kind %q must not set source", pluginID, surfaceID, binding.Slot, binding.Kind)
+	}
+	if binding.Kind != "action-list" && len(binding.ActionIDs) > 0 {
+		return fmt.Errorf("plugin %s: surface %q slot %q kind %q must not set actionIDs", pluginID, surfaceID, binding.Slot, binding.Kind)
+	}
+	if binding.Kind != "config-form" && binding.ConfigGroup != "" {
+		return fmt.Errorf("plugin %s: surface %q slot %q kind %q must not set configGroup", pluginID, surfaceID, binding.Slot, binding.Kind)
+	}
+	switch binding.Kind {
+	case "media-feed", "entity-feed", "status-rows", "cue-track":
+		// Feed, row-list, and cue-track bindings accept optional Limit in [0, 100].
+	default:
+		if binding.Limit != 0 {
+			return fmt.Errorf("plugin %s: surface %q slot %q kind %q must not set limit", pluginID, surfaceID, binding.Slot, binding.Kind)
+		}
+	}
+	return nil
+}
+
 func validateSurfaceBindingPayload(
 	pluginID ID,
 	surfaceID string,
@@ -493,6 +517,9 @@ func validateSurfaceBindingPayload(
 	actionIDs map[string]bool,
 	configGroups map[string]bool,
 ) error {
+	if err := validateSurfaceBindingAllowedFields(pluginID, surfaceID, binding); err != nil {
+		return err
+	}
 	switch binding.Kind {
 	case "media-feed", "entity-feed":
 		if binding.Source == nil {
@@ -522,6 +549,9 @@ func validateSurfaceBindingPayload(
 				return fmt.Errorf("plugin %s: surface %q slot %q filter %q: %w", pluginID, surfaceID, binding.Slot, field, err)
 			}
 		}
+		if filter := binding.Source.EntityFilter; filter != nil && kindArchetypes[filter.Kind] == "" {
+			return fmt.Errorf("plugin %s: surface %q slot %q entity filter names undeclared entity kind %q", pluginID, surfaceID, binding.Slot, filter.Kind)
+		}
 	case "copy":
 		if len(binding.Copy) == 0 {
 			return fmt.Errorf("plugin %s: surface %q slot %q kind copy requires copy text", pluginID, surfaceID, binding.Slot)
@@ -530,10 +560,15 @@ func validateSurfaceBindingPayload(
 		if len(binding.ActionIDs) == 0 {
 			return fmt.Errorf("plugin %s: surface %q slot %q kind action-list requires actionIDs", pluginID, surfaceID, binding.Slot)
 		}
+		seenActions := map[string]bool{}
 		for _, id := range binding.ActionIDs {
 			if !actionIDs[id] {
 				return fmt.Errorf("plugin %s: surface %q slot %q references undeclared action %q", pluginID, surfaceID, binding.Slot, id)
 			}
+			if seenActions[id] {
+				return fmt.Errorf("plugin %s: surface %q slot %q duplicates action %q", pluginID, surfaceID, binding.Slot, id)
+			}
+			seenActions[id] = true
 		}
 	case "config-form":
 		if binding.ConfigGroup != "" {
@@ -544,6 +579,11 @@ func validateSurfaceBindingPayload(
 				return fmt.Errorf("plugin %s: surface %q slot %q references undeclared config group %q", pluginID, surfaceID, binding.Slot, binding.ConfigGroup)
 			}
 		}
+	case "status-rows", "cue-track":
+		// Host-populated status rows and timed cue tracks accept optional Title
+		// and Limit, with cross-kind fields rejected above.
+	default:
+		return fmt.Errorf("plugin %s: surface %q slot %q uses unknown binding kind %q", pluginID, surfaceID, binding.Slot, binding.Kind)
 	}
 	return nil
 }
