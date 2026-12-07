@@ -924,6 +924,26 @@ source: docs/reference/sdk.md
 
 ```go
 const (
+	// MaxExtensionPoints caps the extension points one Bundle may declare.
+	MaxExtensionPoints = 16
+	// MaxExtensionChildren caps active children bound to one extension point.
+	MaxExtensionChildren = 16
+	// MaxExtensionPayloadBytes caps request and response payloads across an
+	// extension boundary.
+	MaxExtensionPayloadBytes = 256 << 10
+	// MaxExtensionTimeoutSeconds caps one extension invocation wall timeout.
+	MaxExtensionTimeoutSeconds = 60
+	// MaxExtensionConcurrentCalls caps concurrent invocations per extension.
+	MaxExtensionConcurrentCalls = 8
+	// MaxExtensionInterfaceLength caps extension interface names in bytes.
+	MaxExtensionInterfaceLength = 128
+)
+```
+
+Host bounds for composable plugin extension declarations. Core and operator policy may impose lower ceilings per server or plugin.
+
+```go
+const (
 	// MaxLiveSourceKeyBytes caps a LiveSource.Key.
 	MaxLiveSourceKeyBytes = 128
 	// MaxLocatorBytes caps a LiveSource.Locator.
@@ -1549,7 +1569,7 @@ ValidateBundle checks a Bundle against the fixed SDK vocabularies and the declar
 func ValidateBundles(bundles []Bundle) error
 ```
 
-ValidateBundles validates each bundle individually and then enforces the cross-plugin invariants a single ValidateBundle cannot see. Entity Kind names are a global namespace (store rows, relations, and Layouts key on the bare kind name), so two active plugins declaring the same kind name would collide on those rows; this rejects that. Bundles must carry distinct plugin IDs — a duplicate ID is itself a collision.
+ValidateBundles validates each bundle individually and then enforces the cross-plugin invariants a single ValidateBundle cannot see. Entity Kind names are a global namespace (store rows, relations, and Layouts key on the bare kind name), so two active plugins declaring the same kind name would collide on those rows; this rejects that. Bundles must carry distinct plugin IDs — a duplicate ID is itself a collision. It also rejects extension cycles and enforces parent-slot interface, SemVer, permission, resource, and child-count compatibility when a child's parent bundle is present.
 
 ## func ValidateLookupByIDTemplates
 
@@ -1822,6 +1842,13 @@ type Bundle struct {
 	// or any unset term, means the host's neutral words. Declaring it
 	// requires FeatureParty in FeatureEligibility.
 	PartyTerms *PartyTerms `json:",omitempty"`
+	// ExtensionPoints declares typed, bounded extension slots this plugin
+	// exposes for child plugins. A bundle declaring Extends must leave this
+	// empty (depth-1 composition).
+	ExtensionPoints []ExtensionPointSpec `json:",omitempty"`
+	// Extends binds this child plugin to one extension point on a parent
+	// plugin. A bundle declaring Extends must not declare ExtensionPoints.
+	Extends *ExtensionBindingSpec `json:",omitempty"`
 }
 ```
 
@@ -2331,6 +2358,44 @@ type EntityMap struct {
 ```
 
 EntityMap is one declarative lookup-document → Entity mapping. Named by shape, never domain: the Kind and Relation are the declaring plugin's data, the map itself is core vocabulary.
+
+## type ExtensionBindingSpec
+
+```go
+type ExtensionBindingSpec struct {
+	ParentPluginID       ID
+	ExtensionPointID     string
+	Interface            string
+	InterfaceVersion     string
+	RequestedPermissions []string
+	RequiredResources    *ResourceSpec `json:",omitempty"`
+}
+```
+
+ExtensionBindingSpec declares a child plugin's binding to one extension point exposed by a parent plugin. A bundle declaring Extends cannot itself declare ExtensionPoints (depth-1 composition).
+
+## type ExtensionPointSpec
+
+```go
+type ExtensionPointSpec struct {
+	ID                 string
+	Interface          string
+	APIFloor           string
+	APICeiling         string
+	DisplayName        LocaleString
+	Description        LocaleString
+	InputFields        []ConfigFieldSpec
+	OutputFields       []ConfigFieldSpec
+	PermissionCeiling  []string
+	MaxChildren        int
+	MaxPayloadBytes    int
+	CallTimeoutSeconds int
+	MaxConcurrentCalls int
+	ResourceCeiling    *ResourceSpec `json:",omitempty"`
+}
+```
+
+ExtensionPointSpec declares one typed, bounded extension slot a parent plugin exposes for child plugins to implement.
 
 ## type ExternalID
 

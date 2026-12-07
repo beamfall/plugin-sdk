@@ -34,7 +34,8 @@ var (
 	referencePlaceholderPattern = regexp.MustCompile(`\{ref\.([^{}:]*):([^{}]*)\}`)
 	// sidecarExtPattern is the InteractiveSidecars contract: a lowercase
 	// extension with no dot (bundle.go doc).
-	sidecarExtPattern = regexp.MustCompile(`^[a-z0-9]+$`)
+	sidecarExtPattern         = regexp.MustCompile(`^[a-z0-9]+$`)
+	extensionInterfacePattern = regexp.MustCompile(`^[a-z0-9]+(?:[.-][a-z0-9]+)*$`)
 )
 
 // ValidateBundle checks a Bundle against the fixed SDK vocabularies and the
@@ -940,6 +941,9 @@ func ValidateBundle(bundle Bundle) error {
 	if err := validateScrobbleMatch(bundle); err != nil {
 		return err
 	}
+	if err := validateBundleExtensions(bundle, permissionKinds); err != nil {
+		return err
+	}
 	return validateLabelMaps(bundle)
 }
 
@@ -1239,18 +1243,22 @@ func validateInteropMappings(id ID, label string, mappings []InteropMapping, che
 // are a global namespace (store rows, relations, and Layouts key on the bare
 // kind name), so two active plugins declaring the same kind name
 // would collide on those rows; this rejects that. Bundles must carry distinct
-// plugin IDs — a duplicate ID is itself a collision.
+// plugin IDs — a duplicate ID is itself a collision. It also rejects extension
+// cycles and enforces parent-slot interface, SemVer, permission, resource, and
+// child-count compatibility when a child's parent bundle is present.
 func ValidateBundles(bundles []Bundle) error {
 	if err := validateEach(bundles); err != nil {
 		return err
 	}
 	seenPlugin := map[ID]bool{}
 	kindOwner := map[string]ID{}
+	byID := make(map[ID]Bundle, len(bundles))
 	for _, bundle := range bundles {
 		if seenPlugin[bundle.ID] {
 			return fmt.Errorf("plugin %s: duplicate plugin ID across bundles", bundle.ID)
 		}
 		seenPlugin[bundle.ID] = true
+		byID[bundle.ID] = bundle
 		for _, kind := range bundle.EntityKinds {
 			if owner, taken := kindOwner[kind.Name]; taken {
 				return fmt.Errorf("entity kind %q is declared by both plugin %s and plugin %s; kind names are a global namespace", kind.Name, owner, bundle.ID)
@@ -1258,7 +1266,7 @@ func ValidateBundles(bundles []Bundle) error {
 			kindOwner[kind.Name] = bundle.ID
 		}
 	}
-	return nil
+	return validateBundleExtensionGraph(bundles, byID)
 }
 
 func validateEach(bundles []Bundle) error {
@@ -1268,6 +1276,259 @@ func validateEach(bundles []Bundle) error {
 		}
 	}
 	return nil
+}
+
+func validateBundleExtensions(bundle Bundle, declaredPermissions map[string]bool) error {
+	if bundle.Extends != nil && len(bundle.ExtensionPoints) > 0 {
+		return fmt.Errorf("plugin %s: bundle extending another plugin must not declare extension points", bundle.ID)
+	}
+	if len(bundle.ExtensionPoints) > MaxExtensionPoints {
+		return fmt.Errorf("plugin %s: at most %d extension points may be declared", bundle.ID, MaxExtensionPoints)
+	}
+	slotIDs := make(map[string]bool, len(bundle.ExtensionPoints))
+	for _, slot := range bundle.ExtensionPoints {
+		if !bundleSlugPattern.MatchString(slot.ID) {
+			return fmt.Errorf("plugin %s: extension point ID %q must be a lowercase slug", bundle.ID, slot.ID)
+		}
+		if slotIDs[slot.ID] {
+			return fmt.Errorf("plugin %s: duplicate extension point ID %q", bundle.ID, slot.ID)
+		}
+		slotIDs[slot.ID] = true
+		if err := validateExtensionInterface(slot.Interface); err != nil {
+			return fmt.Errorf("plugin %s: extension point %q interface: %w", bundle.ID, slot.ID, err)
+		}
+		if err := validateExtensionAPIRange(slot.APIFloor, slot.APICeiling); err != nil {
+			return fmt.Errorf("plugin %s: extension point %q: %w", bundle.ID, slot.ID, err)
+		}
+		if err := validateLocaleString(slot.DisplayName); err != nil {
+			return fmt.Errorf("plugin %s: extension point %q display name: %w", bundle.ID, slot.ID, err)
+		}
+		if err := validateLocaleString(slot.Description); err != nil {
+			return fmt.Errorf("plugin %s: extension point %q description: %w", bundle.ID, slot.ID, err)
+		}
+		if err := validateExtensionFields(bundle.ID, "extension point "+slot.ID+" input field", slot.InputFields); err != nil {
+			return err
+		}
+		if err := validateExtensionFields(bundle.ID, "extension point "+slot.ID+" output field", slot.OutputFields); err != nil {
+			return err
+		}
+		if err := validateExtensionPermissions(bundle.ID, "extension point "+slot.ID+" permission ceiling", slot.PermissionCeiling, declaredPermissions); err != nil {
+			return err
+		}
+		if slot.MaxChildren <= 0 || slot.MaxChildren > MaxExtensionChildren {
+			return fmt.Errorf("plugin %s: extension point %q max children %d must be between 1 and %d", bundle.ID, slot.ID, slot.MaxChildren, MaxExtensionChildren)
+		}
+		if slot.MaxPayloadBytes <= 0 || slot.MaxPayloadBytes > MaxExtensionPayloadBytes {
+			return fmt.Errorf("plugin %s: extension point %q max payload bytes %d must be between 1 and %d", bundle.ID, slot.ID, slot.MaxPayloadBytes, MaxExtensionPayloadBytes)
+		}
+		if slot.CallTimeoutSeconds <= 0 || slot.CallTimeoutSeconds > MaxExtensionTimeoutSeconds {
+			return fmt.Errorf("plugin %s: extension point %q call timeout seconds %d must be between 1 and %d", bundle.ID, slot.ID, slot.CallTimeoutSeconds, MaxExtensionTimeoutSeconds)
+		}
+		if slot.MaxConcurrentCalls <= 0 || slot.MaxConcurrentCalls > MaxExtensionConcurrentCalls {
+			return fmt.Errorf("plugin %s: extension point %q max concurrent calls %d must be between 1 and %d", bundle.ID, slot.ID, slot.MaxConcurrentCalls, MaxExtensionConcurrentCalls)
+		}
+		if slot.ResourceCeiling != nil {
+			if err := slot.ResourceCeiling.Validate(); err != nil {
+				return fmt.Errorf("plugin %s: extension point %q resource ceiling: %w", bundle.ID, slot.ID, err)
+			}
+		}
+	}
+	if ext := bundle.Extends; ext != nil {
+		if !bundleSlugPattern.MatchString(string(ext.ParentPluginID)) {
+			return fmt.Errorf("plugin %s: extension parent plugin ID %q must be a lowercase slug", bundle.ID, ext.ParentPluginID)
+		}
+		if ext.ParentPluginID == bundle.ID {
+			return fmt.Errorf("plugin %s: cannot extend itself", bundle.ID)
+		}
+		if !bundleSlugPattern.MatchString(ext.ExtensionPointID) {
+			return fmt.Errorf("plugin %s: extension point ID %q must be a lowercase slug", bundle.ID, ext.ExtensionPointID)
+		}
+		if err := validateExtensionInterface(ext.Interface); err != nil {
+			return fmt.Errorf("plugin %s: extension interface: %w", bundle.ID, err)
+		}
+		if !semver.Valid(ext.InterfaceVersion) {
+			return fmt.Errorf("plugin %s: extension interface version %q must be semver", bundle.ID, ext.InterfaceVersion)
+		}
+		if err := validateExtensionPermissions(bundle.ID, "extension requested permissions", ext.RequestedPermissions, declaredPermissions); err != nil {
+			return err
+		}
+		if ext.RequiredResources != nil {
+			if err := ext.RequiredResources.Validate(); err != nil {
+				return fmt.Errorf("plugin %s: extension required resources: %w", bundle.ID, err)
+			}
+		}
+	}
+	return nil
+}
+
+func validateExtensionInterface(value string) error {
+	if value == "" || len(value) > MaxExtensionInterfaceLength || !extensionInterfacePattern.MatchString(value) {
+		return fmt.Errorf("%q must be 1-%d bytes matching %s", value, MaxExtensionInterfaceLength, extensionInterfacePattern.String())
+	}
+	return nil
+}
+
+func validateExtensionAPIRange(floor, ceiling string) error {
+	if !semver.Valid(floor) {
+		return fmt.Errorf("API floor %q must be semver", floor)
+	}
+	if !semver.Valid(ceiling) {
+		return fmt.Errorf("API ceiling %q must be semver", ceiling)
+	}
+	if semver.ReleaseTriple(floor)[0] != semver.ReleaseTriple(ceiling)[0] {
+		return fmt.Errorf("API floor %q and ceiling %q must share one major version", floor, ceiling)
+	}
+	if semver.Compare(floor, ceiling) > 0 {
+		return fmt.Errorf("API floor %q is newer than API ceiling %q", floor, ceiling)
+	}
+	return nil
+}
+
+func validateExtensionFields(pluginID ID, label string, fields []ConfigFieldSpec) error {
+	seen := make(map[string]bool, len(fields))
+	for _, field := range fields {
+		if err := validateConfigField(pluginID, label, field); err != nil {
+			return err
+		}
+		if seen[field.Name] {
+			return fmt.Errorf("plugin %s: %s declares duplicate field %q", pluginID, label, field.Name)
+		}
+		seen[field.Name] = true
+	}
+	return nil
+}
+
+func validateExtensionPermissions(pluginID ID, label string, perms []string, declared map[string]bool) error {
+	seen := make(map[string]bool, len(perms))
+	for _, perm := range perms {
+		if !slices.Contains(permissionKinds, perm) {
+			return fmt.Errorf("plugin %s: %s permission %q is not in {%s}", pluginID, label, perm, strings.Join(permissionKinds, ", "))
+		}
+		if seen[perm] {
+			return fmt.Errorf("plugin %s: %s duplicates permission %q", pluginID, label, perm)
+		}
+		seen[perm] = true
+		if !declared[perm] {
+			return fmt.Errorf("plugin %s: %s permission %q is not declared in bundle Permissions", pluginID, label, perm)
+		}
+	}
+	return nil
+}
+
+func validateBundleExtensionGraph(bundles []Bundle, byID map[ID]Bundle) error {
+	visitState := make(map[ID]uint8, len(bundles))
+	var visit func(ID) error
+	visit = func(id ID) error {
+		switch visitState[id] {
+		case 1:
+			return fmt.Errorf("plugin %s: extension cycle detected", id)
+		case 2:
+			return nil
+		}
+		visitState[id] = 1
+		if b, ok := byID[id]; ok && b.Extends != nil {
+			if _, parentPresent := byID[b.Extends.ParentPluginID]; parentPresent {
+				if err := visit(b.Extends.ParentPluginID); err != nil {
+					return err
+				}
+			}
+		}
+		visitState[id] = 2
+		return nil
+	}
+	for _, bundle := range bundles {
+		if err := visit(bundle.ID); err != nil {
+			return err
+		}
+	}
+
+	childCounts := map[string]int{}
+	for _, bundle := range bundles {
+		ext := bundle.Extends
+		if ext == nil {
+			continue
+		}
+		key := string(ext.ParentPluginID) + "\x00" + ext.ExtensionPointID
+		childCounts[key]++
+		parent, ok := byID[ext.ParentPluginID]
+		if !ok {
+			if childCounts[key] > MaxExtensionChildren {
+				return fmt.Errorf("plugin %s: parent %s extension point %q exceeds maximum %d children", bundle.ID, ext.ParentPluginID, ext.ExtensionPointID, MaxExtensionChildren)
+			}
+			continue
+		}
+		var slot *ExtensionPointSpec
+		for i := range parent.ExtensionPoints {
+			if parent.ExtensionPoints[i].ID == ext.ExtensionPointID {
+				slot = &parent.ExtensionPoints[i]
+				break
+			}
+		}
+		if slot == nil {
+			return fmt.Errorf("plugin %s: extension point %q is not declared on parent plugin %s", bundle.ID, ext.ExtensionPointID, parent.ID)
+		}
+		if ext.Interface != slot.Interface {
+			return fmt.Errorf("plugin %s: extension interface %q does not match parent %s slot %q interface %q", bundle.ID, ext.Interface, parent.ID, slot.ID, slot.Interface)
+		}
+		if semver.ReleaseTriple(ext.InterfaceVersion)[0] != semver.ReleaseTriple(slot.APIFloor)[0] ||
+			semver.Compare(ext.InterfaceVersion, slot.APIFloor) < 0 ||
+			semver.Compare(ext.InterfaceVersion, slot.APICeiling) > 0 {
+			return fmt.Errorf("plugin %s: extension interface version %q is outside parent %s slot %q range [%s, %s]", bundle.ID, ext.InterfaceVersion, parent.ID, slot.ID, slot.APIFloor, slot.APICeiling)
+		}
+		if err := checkPermissionSubset(bundle.ID, parent.ID, slot.ID, ext.RequestedPermissions, slot.PermissionCeiling); err != nil {
+			return err
+		}
+		if err := checkResourceCeiling(bundle.ID, parent.ID, slot.ID, ext.RequiredResources, slot.ResourceCeiling); err != nil {
+			return err
+		}
+		if childCounts[key] > slot.MaxChildren {
+			return fmt.Errorf("plugin %s: parent %s extension point %q exceeds maximum %d children", bundle.ID, parent.ID, slot.ID, slot.MaxChildren)
+		}
+	}
+	return nil
+}
+
+func checkPermissionSubset(childID, parentID ID, slotID string, requested, ceiling []string) error {
+	allowed := make(map[string]bool, len(ceiling))
+	for _, perm := range ceiling {
+		allowed[perm] = true
+	}
+	for _, perm := range requested {
+		if !allowed[perm] {
+			return fmt.Errorf("plugin %s: extension permission %q exceeds parent %s slot %q permission ceiling", childID, perm, parentID, slotID)
+		}
+	}
+	return nil
+}
+
+func checkResourceCeiling(childID, parentID ID, slotID string, required, ceiling *ResourceSpec) error {
+	if required == nil {
+		return nil
+	}
+	if ceiling == nil {
+		return fmt.Errorf("plugin %s: extension requests resources on parent %s slot %q without a resource ceiling", childID, parentID, slotID)
+	}
+	if required.CPUUnits > ceiling.CPUUnits ||
+		required.MemoryBytes > ceiling.MemoryBytes ||
+		required.ScratchBytes > ceiling.ScratchBytes ||
+		required.WallTimeSeconds > ceiling.WallTimeSeconds ||
+		gpuPostureRank(required.GPU) > gpuPostureRank(ceiling.GPU) {
+		return fmt.Errorf("plugin %s: extension required resources exceed parent %s slot %q resource ceiling", childID, parentID, slotID)
+	}
+	return nil
+}
+
+func gpuPostureRank(posture string) int {
+	switch posture {
+	case "none":
+		return 0
+	case "optional":
+		return 1
+	case "required":
+		return 2
+	default:
+		return 3
+	}
 }
 
 func validateSource(source SourceSpec) error {

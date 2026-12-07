@@ -232,6 +232,13 @@ type Bundle struct {
 	// or any unset term, means the host's neutral words. Declaring it
 	// requires FeatureParty in FeatureEligibility.
 	PartyTerms *PartyTerms `json:",omitempty"`
+	// ExtensionPoints declares typed, bounded extension slots this plugin
+	// exposes for child plugins. A bundle declaring Extends must leave this
+	// empty (depth-1 composition).
+	ExtensionPoints []ExtensionPointSpec `json:",omitempty"`
+	// Extends binds this child plugin to one extension point on a parent
+	// plugin. A bundle declaring Extends must not declare ExtensionPoints.
+	Extends *ExtensionBindingSpec `json:",omitempty"`
 }
 
 // PartyTerms names the parts of core's generic party session (ADR-0237) for
