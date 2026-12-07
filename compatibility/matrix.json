@@ -82,11 +82,11 @@
   {
     "consumerID": "podcasts",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "c5cf051dddd7a83c95f95e6338c4f018e0ec5af6",
-    "consumerDigest": "sha256:16c1e5741824da895f53b6fc6034009ea6c19a6a9dd0773265332570658315fb",
-    "sdkVersion": "0.4.7",
+    "consumerRevision": "c434e78182d7a2e6f6e970cf3667ae7571e2caea",
+    "consumerDigest": "sha256:a1ebac14a4944a4d7f73b3dee0df6dc29a9c233104de132bbaebb7e8d67d33ef",
+    "sdkVersion": "0.6.0",
     "sdkFloor": "0.4.7",
-    "sdkCeiling": "0.4.7",
+    "sdkCeiling": "0.6.0",
     "conformanceTest": "beamfall-plugin-podcasts/conformance_test.go"
   },
   {
