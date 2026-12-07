@@ -146,7 +146,7 @@ const MediaSubtitleSeparator = " · "
 MediaSubtitleSeparator joins the rendered segments of a MediaSubtitle.
 
 ```go
-const Version = "0.5.1"
+const Version = "0.6.0"
 ```
 
 Version is the exact SDK semver identity embedded by a Core build.

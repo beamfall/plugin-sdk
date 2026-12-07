@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.6.0
+
+- Sets `Version = "0.6.0"` for the dynamic addon release.
+- Adds rich scoped `ConfigFieldSpec` schema (`server`, `library`, `profile`),
+  numeric/text bounds, `VisibleWhen` conditions, and `ValidateConfigFieldValue`.
+- Adds additive `SectionSpec` presentation hints and declarative `Bundle.Surfaces`
+  with closed template vocabularies and an anti-markup firewall.
+- Adds composable `ExtensionPoints` / `Extends` bindings on `Bundle`.
+- Hardens `ValidateBundle`, unifies `updateplan` SemVer validation onto
+  `internal/semver`, and adds `catalogindex.VerifyOptions` /
+  `ParseAndVerifyWithOptions`.
+
 ## v0.5.1
 
 This patch repairs the embedded SDK identity after immutable `v0.5.0` shipped
