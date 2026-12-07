@@ -15,10 +15,7 @@ import (
 
 const wantSDKVersion = "0.6.0"
 
-func wantSDKVersionFor(id sdk.ID) string {
-	if id == "podcasts" {
-		return "0.4.7"
-	}
+func wantSDKVersionFor(_ sdk.ID) string {
 	return wantSDKVersion
 }
 
