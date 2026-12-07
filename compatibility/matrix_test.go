@@ -13,7 +13,14 @@ import (
 	sdk "github.com/beamfall/plugin-sdk"
 )
 
-const wantSDKVersion = "0.4.7"
+const wantSDKVersion = "0.6.0"
+
+func wantSDKVersionFor(id sdk.ID) string {
+	if id == "podcasts" {
+		return "0.4.7"
+	}
+	return wantSDKVersion
+}
 
 func matrixBundle(entry Entry) sdk.Bundle {
 	return sdk.Bundle{
@@ -39,8 +46,8 @@ func TestCanonicalMatrixIsExactAndCurrent(t *testing.T) {
 	digestPattern := regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	var adult sdk.Bundle
 	for _, entry := range got {
-		if entry.SDKVersion != wantSDKVersion {
-			t.Errorf("%s matrix SDK = %s, want consumer-pinned %s", entry.ConsumerID, entry.SDKVersion, wantSDKVersion)
+		if wantVer := wantSDKVersionFor(entry.ConsumerID); entry.SDKVersion != wantVer {
+			t.Errorf("%s matrix SDK = %s, want consumer-pinned %s", entry.ConsumerID, entry.SDKVersion, wantVer)
 		}
 		if seen[entry.ConsumerID] {
 			t.Errorf("duplicate matrix consumer %s", entry.ConsumerID)

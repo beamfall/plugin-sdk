@@ -465,3 +465,29 @@ var _ = %s
 		})
 	}
 }
+
+func TestAllowedImportsRespectsNestedGoModuleBoundary(t *testing.T) {
+	t.Run("nested go.mod module is skipped", func(t *testing.T) {
+		root := writeAllowedImportFixture(t, map[string]string{
+			"go.mod":         "module example.com/plugin\n\ngo 1.27.4\n",
+			"domain.go":      "package plugin\n",
+			"workers/go.mod": "module example.com/plugin/workers\n\ngo 1.27.4\n",
+			"workers/ipc.go": "package workers\n\nimport \"net\"\n\nvar _ = net.Dial\n",
+		})
+		if err := checkAllowedImports(root); err != nil {
+			t.Fatalf("checkAllowedImports() = %v, want nil across nested go.mod boundary", err)
+		}
+	})
+
+	t.Run("plain subdirectory without go.mod is rejected", func(t *testing.T) {
+		root := writeAllowedImportFixture(t, map[string]string{
+			"go.mod":        "module example.com/plugin\n\ngo 1.27.4\n",
+			"domain.go":     "package plugin\n",
+			"helper/ipc.go": "package helper\n\nimport \"net\"\n\nvar _ = net.Dial\n",
+		})
+		err := checkAllowedImports(root)
+		if err == nil || !strings.Contains(err.Error(), `"net" is not allowed in plugin domain modules`) {
+			t.Fatalf("checkAllowedImports() = %v, want net rejection in non-module helper subdir", err)
+		}
+	})
+}
