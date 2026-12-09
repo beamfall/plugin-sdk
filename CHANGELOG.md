@@ -1,5 +1,27 @@
 # Changelog
 
+## v0.7.0
+
+- Sets `Version = "0.7.0"` for the plugin-declared Player Spec release
+  (CORE-3869, ADR-0246). `v0.6.1` was tagged while still reporting `0.6.0`;
+  both tags stay as they are and `v0.7.0` is the next unused identity.
+- Adds `PlayerSpec` and its nested types, `Bundle.PlayerSpecs`, and the closed
+  Player Spec vocabularies (`PlayerSpecControls()`, `PlayerSpecTabs()`,
+  `PlayerSpecPresets()`, ...) matching core's
+  `contracts/player-spec/v1/schema.json`.
+- Vendors `schema.json`, `presets.json` and `vectors-resolution.json` from core
+  commit `76c9c3dc1` under `contracts/player-spec/v1/` with a provenance note;
+  contract tests check every vocabulary, bound and field set against the schema
+  and every resolution vector against the validator.
+- `ValidateBundle` rejects an invalid Player Spec with a `*PlayerSpecError`
+  (wrapping `ErrInvalidPlayerSpec`) whose diagnostics carry a named code and
+  JSON path; `ValidatePlayerSpecs` runs the same rules on raw JSON. A spec with
+  a newer `schemaVersion` is skipped with a warning. Bundles without
+  `PlayerSpecs` validate and serialize exactly as before.
+- `sdktest.RunBundleConformance` now runs
+  `sdktest.RequirePlayerSpecNegativeCorpus`, which requires each invalid spec
+  to be rejected with its named code.
+
 ## v0.6.0
 
 - Sets `Version = "0.6.0"` for the dynamic addon release.

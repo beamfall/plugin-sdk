@@ -59,6 +59,43 @@ Import-category vocabulary: the fixed set of data categories a foreign item can 
 
 ```go
 const (
+	PlayerSpecCodeUnknownField              = "unknown-field"
+	PlayerSpecCodeUnknownValue              = "unknown-value"
+	PlayerSpecCodeInvalidType               = "invalid-type"
+	PlayerSpecCodeOutOfBounds               = "out-of-bounds"
+	PlayerSpecCodeMissingRequired           = "missing-required"
+	PlayerSpecCodeDuplicate                 = "duplicate"
+	PlayerSpecCodeSpeedStepsMissingOne      = "speed-steps-missing-one"
+	PlayerSpecCodeContradiction             = "contradiction"
+	PlayerSpecCodeEmptyTransport            = "empty-transport"
+	PlayerSpecCodeNoNavigation              = "no-navigation"
+	PlayerSpecCodeInvalidAction             = "invalid-action"
+	PlayerSpecCodeHostileMore               = "hostile-more"
+	PlayerSpecCodeAppliesToKind             = "applies-to-kind"
+	PlayerSpecCodeAppliesToClass            = "applies-to-class"
+	PlayerSpecCodeAmbiguousAppliesTo        = "ambiguous-applies-to"
+	PlayerSpecCodeUnknownExtends            = "unknown-extends"
+	PlayerSpecCodeInvalidID                 = "invalid-id"
+	PlayerSpecCodeRequiredCapabilityNotUsed = "required-capability-not-used"
+	// PlayerSpecCodeNewerSchemaVersion is a warning: the spec is ignored, the
+	// bundle is not rejected.
+	PlayerSpecCodeNewerSchemaVersion = "newer-schema-version"
+)
+```
+
+Player Spec diagnostic codes. Each names one way a declared spec breaks the contract; ValidateBundle reports them in a \*PlayerSpecError. The codes and paths match core's validator and the vendored validation vectors.
+
+```go
+const (
+	PlayerSpecSeverityError   = "error"
+	PlayerSpecSeverityWarning = "warning"
+)
+```
+
+Player Spec diagnostic severities.
+
+```go
+const (
 	ProducerSchemaVersion     = 1
 	MaxProducerInputs         = 4
 	MaxProducerOutputs        = 4
@@ -146,7 +183,13 @@ const MediaSubtitleSeparator = " · "
 MediaSubtitleSeparator joins the rendered segments of a MediaSubtitle.
 
 ```go
-const Version = "0.6.0"
+const PlayerSpecSchemaVersion = 1
+```
+
+PlayerSpecSchemaVersion is the newest Player Spec schema this SDK validates (ADR-0246). A spec that declares a newer schemaVersion is ignored with a warning rather than rejected, so an older host never misrenders it.
+
+```go
+const Version = "0.7.0"
 ```
 
 Version is the exact SDK semver identity embedded by a Core build.
@@ -194,6 +237,12 @@ var (
 	ErrInvalidGeneratedArtifact = errors.New("sdk: invalid generated artifact")
 )
 ```
+
+```go
+var ErrInvalidPlayerSpec = errors.New("invalid player spec")
+```
+
+ErrInvalidPlayerSpec is the sentinel every \*PlayerSpecError wraps.
 
 ## func ActionRiskLevels
 
@@ -491,6 +540,158 @@ func PlaybackAffordances() []string
 ```
 
 PlaybackAffordances returns the fixed playback-affordances Section vocabulary. Clients derive the actual enabled/disabled state from playbackInfo.
+
+## func PlayerSpecArtworkSlots
+
+```go
+func PlayerSpecArtworkSlots() []string
+```
+
+PlayerSpecArtworkSlots returns the audioStage.artworkSlot vocabulary: ArtworkSlots plus "none".
+
+## func PlayerSpecCapabilityIDs
+
+```go
+func PlayerSpecCapabilityIDs() []string
+```
+
+PlayerSpecCapabilityIDs returns the sorted rendering capability IDs a spec may list in RequiredCapabilities: playerspec-\<field>-\<value> for every vocabulary value except "none" and the surfaces every client guarantees (play-pause, audio-subtitles and the info, audio and subtitles tabs).
+
+## func PlayerSpecControls
+
+```go
+func PlayerSpecControls() []string
+```
+
+PlayerSpecControls returns the transport control vocabulary.
+
+## func PlayerSpecHorizontalInputs
+
+```go
+func PlayerSpecHorizontalInputs() []string
+```
+
+PlayerSpecHorizontalInputs returns the inputs.horizontal vocabulary.
+
+## func PlayerSpecHostMoreActions
+
+```go
+func PlayerSpecHostMoreActions() []string
+```
+
+PlayerSpecHostMoreActions returns the host actions \`more\` may list. A plugin Action is listed as "action:\<id>" instead.
+
+## func PlayerSpecMarkerBehaviours
+
+```go
+func PlayerSpecMarkerBehaviours() []string
+```
+
+PlayerSpecMarkerBehaviours returns the markers.\* vocabulary.
+
+## func PlayerSpecNextPreviousInputs
+
+```go
+func PlayerSpecNextPreviousInputs() []string
+```
+
+PlayerSpecNextPreviousInputs returns the inputs.nextPrevious vocabulary.
+
+## func PlayerSpecOptions
+
+```go
+func PlayerSpecOptions() []string
+```
+
+PlayerSpecOptions returns the playbackOptions keys.
+
+## func PlayerSpecPostPlayModes
+
+```go
+func PlayerSpecPostPlayModes() []string
+```
+
+PlayerSpecPostPlayModes returns the queue.postPlay vocabulary.
+
+## func PlayerSpecPresets
+
+```go
+func PlayerSpecPresets() []string
+```
+
+PlayerSpecPresets returns the host preset names Extends may name.
+
+## func PlayerSpecSegmentKinds
+
+```go
+func PlayerSpecSegmentKinds() []string
+```
+
+PlayerSpecSegmentKinds returns the Marker segment kinds markers keys on.
+
+## func PlayerSpecSpeedRemember
+
+```go
+func PlayerSpecSpeedRemember() []string
+```
+
+PlayerSpecSpeedRemember returns the playbackOptions.speed.remember vocabulary.
+
+## func PlayerSpecStages
+
+```go
+func PlayerSpecStages() []string
+```
+
+PlayerSpecStages returns the stage vocabulary: video, audio, auto.
+
+## func PlayerSpecSubtitleLines
+
+```go
+func PlayerSpecSubtitleLines() []string
+```
+
+PlayerSpecSubtitleLines returns the audioStage.subtitleLine vocabulary.
+
+## func PlayerSpecSystemSkipInputs
+
+```go
+func PlayerSpecSystemSkipInputs() []string
+```
+
+PlayerSpecSystemSkipInputs returns the inputs.systemSkip vocabulary.
+
+## func PlayerSpecTabConditions
+
+```go
+func PlayerSpecTabConditions() []string
+```
+
+PlayerSpecTabConditions returns the sheet tab "when" vocabulary.
+
+## func PlayerSpecTabs
+
+```go
+func PlayerSpecTabs() []string
+```
+
+PlayerSpecTabs returns the info sheet tab vocabulary.
+
+## func PlayerSpecUpNextModes
+
+```go
+func PlayerSpecUpNextModes() []string
+```
+
+PlayerSpecUpNextModes returns the queue.upNext vocabulary.
+
+## func PlayerSpecVerticalInputs
+
+```go
+func PlayerSpecVerticalInputs() []string
+```
+
+PlayerSpecVerticalInputs returns the inputs.vertical vocabulary.
 
 ## func ProviderIDVocabulary
 
@@ -1015,6 +1216,12 @@ type Bundle struct {
 	// across fixed placements (core-204). Plugins supply bounded data only,
 	// never HTML, scripts, styles, or custom views.
 	Surfaces []SurfaceSpec `json:",omitempty"`
+	// PlayerSpecs declares how the host player presents this plugin's plays
+	// (ADR-0246): transport, inputs, info sheet, playback options, queue,
+	// markers and overflow entries, each from a closed shape-named
+	// vocabulary. Empty keeps the host's stream-shape defaults. ValidateBundle
+	// rejects invalid specs with a *PlayerSpecError.
+	PlayerSpecs []PlayerSpec `json:",omitempty"`
 }
 ```
 
@@ -2419,6 +2626,322 @@ type PermissionSpec struct {
 ```
 
 PermissionSpec declares one permission a plugin requests or needs for an action. Label and Description must equal PermissionPolicyFor(Kind); Context is the plugin's optional additive explanation. HighRisk cannot be lower than the host-owned classification.
+
+## type PlayerSpec
+
+```go
+type PlayerSpec struct {
+	SchemaVersion int    `json:"schemaVersion,omitempty"`
+	ID            string `json:"id,omitempty"`
+	// AppliesTo selects the plays the spec presents, by the plugin's own
+	// EntityKinds names and MediaClasses. Absent selects every play.
+	AppliesTo *PlayerSpecAppliesTo `json:"appliesTo,omitempty"`
+	// Extends names the preset this spec inherits (PlayerSpecPresets).
+	Extends string `json:"extends,omitempty"`
+	// RequiredCapabilities lists PlayerSpecCapabilityIDs a client must render
+	// to play at all; each must be used by the spec.
+	RequiredCapabilities []string                   `json:"requiredCapabilities,omitzero"`
+	Stage                string                     `json:"stage,omitempty"`
+	AudioStage           *PlayerSpecAudioStage      `json:"audioStage,omitempty"`
+	Transport            *PlayerSpecTransport       `json:"transport,omitempty"`
+	Skip                 *PlayerSpecSkip            `json:"skip,omitempty"`
+	Inputs               *PlayerSpecInputs          `json:"inputs,omitempty"`
+	Sheet                *PlayerSpecSheet           `json:"sheet,omitempty"`
+	PlaybackOptions      *PlayerSpecPlaybackOptions `json:"playbackOptions,omitempty"`
+	Queue                *PlayerSpecQueue           `json:"queue,omitempty"`
+	Markers              *PlayerSpecMarkers         `json:"markers,omitempty"`
+	// More lists overflow-menu entries: PlayerSpecHostMoreActions, or
+	// "action:<id>" naming one of the bundle's own Actions (at most 4).
+	More []string `json:"more,omitzero"`
+	// contains filtered or unexported fields
+}
+```
+
+PlayerSpec is one plugin-declared player presentation (ADR-0246) in the declared form of the core-owned contract contracts/player-spec/v1/schema.json. Only SchemaVersion and ID are required; every other field is optional and an absent field inherits from the preset named by Extends (or from the stream-shape preset when Extends is empty). Pointer and nil-slice fields distinguish "absent, inherit" from an explicit value: a non-nil empty slice is declared as \[] and replaces the inherited list.
+
+Every value is a closed shape-named vocabulary: see PlayerSpecControls, PlayerSpecTabs and the other PlayerSpec\* accessors. ValidateBundle rejects a bundle whose specs break the contract with a \*PlayerSpecError.
+
+A PlayerSpec decoded from JSON that its typed fields cannot represent exactly (an unknown key, a mistyped value, a newer schemaVersion) keeps the declared bytes, so validation reports what was declared and a newer spec round-trips unchanged. Changing the typed fields of such a value does not change its JSON; build a new PlayerSpec instead.
+
+### func (PlayerSpec) MarshalJSON
+
+```go
+func (s PlayerSpec) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON encodes the declared form. A value decoded from JSON its typed fields cannot represent re-encodes the declared bytes unchanged.
+
+### func (*PlayerSpec) UnmarshalJSON
+
+```go
+func (s *PlayerSpec) UnmarshalJSON(data []byte) error
+```
+
+UnmarshalJSON decodes the declared form. It never fails on contract violations: those are ValidateBundle's to report, by name. It fails only on malformed JSON.
+
+## type PlayerSpecAppliesTo
+
+```go
+type PlayerSpecAppliesTo struct {
+	EntityKinds  []string `json:"entityKinds,omitzero"`
+	MediaClasses []string `json:"mediaClasses,omitzero"`
+}
+```
+
+PlayerSpecAppliesTo is a spec's selector.
+
+## type PlayerSpecAudioStage
+
+```go
+type PlayerSpecAudioStage struct {
+	ArtworkSlot  string `json:"artworkSlot,omitempty"`
+	SubtitleLine string `json:"subtitleLine,omitempty"`
+}
+```
+
+PlayerSpecAudioStage configures the audio-only stage.
+
+## type PlayerSpecConditionalOffer
+
+```go
+type PlayerSpecConditionalOffer struct {
+	Offered *PlayerSpecOfferCondition `json:"offered,omitempty"`
+}
+```
+
+PlayerSpecConditionalOffer is an option the host offers only when a stream fact holds: quality takes PlayerSpecOfferWhenVideo and version PlayerSpecOfferWhenMultiple. Neither may be offered unconditionally.
+
+## type PlayerSpecContext
+
+```go
+type PlayerSpecContext struct {
+	EntityKinds  []string `json:"entityKinds,omitempty"`
+	MediaClasses []string `json:"mediaClasses,omitempty"`
+	Actions      []string `json:"actions,omitempty"`
+}
+```
+
+PlayerSpecContext is what specs are validated against: the declaring bundle's own EntityKinds names, MediaClasses and Action IDs.
+
+## type PlayerSpecDiagnostic
+
+```go
+type PlayerSpecDiagnostic struct {
+	Code     string `json:"code"`
+	Severity string `json:"severity"`
+	Path     string `json:"path"`
+	SpecID   string `json:"specId,omitempty"`
+}
+```
+
+PlayerSpecDiagnostic is one validation finding: a code, its severity, the JSON path inside the spec (or "playerSpecs\[i]..." for bundle rules) and the declaring spec's id when it has one.
+
+### func ValidatePlayerSpecs
+
+```go
+func ValidatePlayerSpecs(specs []json.RawMessage, ctx PlayerSpecContext) ([]string, []PlayerSpecDiagnostic)
+```
+
+ValidatePlayerSpecs validates every declared spec, then the bundle rules: unique ids, and no two specs selecting the same plays at the same specificity. It returns the ids of the specs a host may use, in declared order, and every diagnostic. Any error-severity diagnostic rejects all of them (accepted is nil); a spec with a newer schemaVersion only warns and is left out.
+
+## type PlayerSpecError
+
+```go
+type PlayerSpecError struct {
+	Diagnostics []PlayerSpecDiagnostic
+}
+```
+
+PlayerSpecError reports the error-severity diagnostics that reject a bundle's Player Specs. errors.Is(err, ErrInvalidPlayerSpec) holds for it.
+
+### func (*PlayerSpecError) Error
+
+```go
+func (e *PlayerSpecError) Error() string
+```
+
+### func (*PlayerSpecError) HasCode
+
+```go
+func (e *PlayerSpecError) HasCode(code string) bool
+```
+
+HasCode reports whether any diagnostic carries code.
+
+### func (*PlayerSpecError) Unwrap
+
+```go
+func (e *PlayerSpecError) Unwrap() error
+```
+
+Unwrap returns ErrInvalidPlayerSpec.
+
+## type PlayerSpecInputs
+
+```go
+type PlayerSpecInputs struct {
+	Horizontal   string `json:"horizontal,omitempty"`
+	NextPrevious string `json:"nextPrevious,omitempty"`
+	Vertical     string `json:"vertical,omitempty"`
+	SystemSkip   string `json:"systemSkip,omitempty"`
+}
+```
+
+PlayerSpecInputs maps directional, next/previous and system-skip input.
+
+## type PlayerSpecMarkers
+
+```go
+type PlayerSpecMarkers struct {
+	Intro   string `json:"intro,omitempty"`
+	Recap   string `json:"recap,omitempty"`
+	Credits string `json:"credits,omitempty"`
+	Ad      string `json:"ad,omitempty"`
+}
+```
+
+PlayerSpecMarkers gives the affordance for each Marker segment kind.
+
+## type PlayerSpecOfferCondition
+
+```go
+type PlayerSpecOfferCondition string
+```
+
+PlayerSpecOfferCondition is a conditional offer. The zero value, PlayerSpecOfferNever, serializes as false.
+
+```go
+const (
+	PlayerSpecOfferNever        PlayerSpecOfferCondition = ""
+	PlayerSpecOfferWhenVideo    PlayerSpecOfferCondition = "when-video"
+	PlayerSpecOfferWhenMultiple PlayerSpecOfferCondition = "when-multiple"
+)
+```
+
+Conditional offer values.
+
+### func (PlayerSpecOfferCondition) MarshalJSON
+
+```go
+func (c PlayerSpecOfferCondition) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON encodes PlayerSpecOfferNever as false and any other value as its string.
+
+### func (*PlayerSpecOfferCondition) UnmarshalJSON
+
+```go
+func (c *PlayerSpecOfferCondition) UnmarshalJSON(data []byte) error
+```
+
+UnmarshalJSON accepts false or a string.
+
+## type PlayerSpecOption
+
+```go
+type PlayerSpecOption struct {
+	Offered *bool `json:"offered,omitempty"`
+}
+```
+
+PlayerSpecOption is an option with only an offered flag.
+
+## type PlayerSpecPlaybackOptions
+
+```go
+type PlayerSpecPlaybackOptions struct {
+	Speed       *PlayerSpecSpeedOption      `json:"speed,omitempty"`
+	SleepTimer  *PlayerSpecSleepTimerOption `json:"sleep-timer,omitempty"`
+	TrimSilence *PlayerSpecOption           `json:"trim-silence,omitempty"`
+	KeyTempo    *PlayerSpecOption           `json:"key-tempo,omitempty"`
+	Quality     *PlayerSpecConditionalOffer `json:"quality,omitempty"`
+	Version     *PlayerSpecConditionalOffer `json:"version,omitempty"`
+}
+```
+
+PlayerSpecPlaybackOptions declares which playback options the player offers.
+
+## type PlayerSpecQueue
+
+```go
+type PlayerSpecQueue struct {
+	UpNext           string `json:"upNext,omitempty"`
+	AutoplayNext     *bool  `json:"autoplayNext,omitempty"`
+	PostPlay         string `json:"postPlay,omitempty"`
+	CountdownSeconds *int   `json:"countdownSeconds,omitempty"`
+}
+```
+
+PlayerSpecQueue configures up-next and post-play.
+
+## type PlayerSpecSheet
+
+```go
+type PlayerSpecSheet struct {
+	Tabs []PlayerSpecSheetTab `json:"tabs,omitzero"`
+}
+```
+
+PlayerSpecSheet lists the info sheet's tabs in order.
+
+## type PlayerSpecSheetTab
+
+```go
+type PlayerSpecSheetTab struct {
+	Tab  string `json:"tab"`
+	When string `json:"when,omitempty"`
+}
+```
+
+PlayerSpecSheetTab is one info sheet tab. An empty When means "always".
+
+## type PlayerSpecSkip
+
+```go
+type PlayerSpecSkip struct {
+	Back    *int `json:"back,omitempty"`
+	Forward *int `json:"forward,omitempty"`
+}
+```
+
+PlayerSpecSkip holds skip intervals in whole seconds.
+
+## type PlayerSpecSleepTimerOption
+
+```go
+type PlayerSpecSleepTimerOption struct {
+	Offered        *bool `json:"offered,omitempty"`
+	PresetsMinutes []int `json:"presetsMinutes,omitzero"`
+	EndOfItem      *bool `json:"endOfItem,omitempty"`
+	EndOfChapter   *bool `json:"endOfChapter,omitempty"`
+}
+```
+
+PlayerSpecSleepTimerOption configures the sleep timer.
+
+## type PlayerSpecSpeedOption
+
+```go
+type PlayerSpecSpeedOption struct {
+	Offered  *bool     `json:"offered,omitempty"`
+	Steps    []float64 `json:"steps,omitzero"`
+	Default  *float64  `json:"default,omitempty"`
+	Remember string    `json:"remember,omitempty"`
+}
+```
+
+PlayerSpecSpeedOption configures playback speed.
+
+## type PlayerSpecTransport
+
+```go
+type PlayerSpecTransport struct {
+	Primary   []string `json:"primary,omitzero"`
+	Secondary []string `json:"secondary,omitzero"`
+}
+```
+
+PlayerSpecTransport holds the ordered transport control rows. The host adds play-pause to the primary row when it is missing.
 
 ## type ProducerCheckpoint
 

@@ -106,6 +106,14 @@ func RequirePermissionPolicyNegativeCorpus(t testing.TB, b sdk.Bundle)
 
 RequirePermissionPolicyNegativeCorpus proves the SDK rejects the shared malicious permission declarations: unknown capabilities, replaced host labels or warnings, and cleared minimum high-risk flags.
 
+## func RequirePlayerSpecNegativeCorpus
+
+```go
+func RequirePlayerSpecNegativeCorpus(t testing.TB, b sdk.Bundle)
+```
+
+RequirePlayerSpecNegativeCorpus proves the SDK rejects, each with its named sdk.PlayerSpecError code, the invalid Player Spec declarations ADR-0246 forbids: unknown fields and vocabulary values, out-of-bounds skip, speed, sleep and overflow values, speed steps without 1.0, duplicate tabs, a control whose option is not offered, an undeclared or host-named plugin Action in the overflow menu, and a required capability the spec does not use. Each case replaces b's own PlayerSpecs, so a bundle that declares none is checked the same way.
+
 ## func RunBundleConformance
 
 ```go

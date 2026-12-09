@@ -292,6 +292,7 @@ func RunBundleConformance(t *testing.T, b sdk.Bundle) {
 	t.Helper()
 	RequireBundleValid(t, b)
 	RequirePermissionPolicyNegativeCorpus(t, b)
+	RequirePlayerSpecNegativeCorpus(t, b)
 	RequireBundleCompatibility(t, b)
 	RequireBundleDefaultsRecognized(t, b)
 	RequireAllowedImports(t)

@@ -6,7 +6,7 @@ import "github.com/beamfall/plugin-sdk/scrobble"
 type ID string
 
 // Version is the exact SDK semver identity embedded by a Core build.
-const Version = "0.6.0"
+const Version = "0.7.0"
 
 var storeSensitivities = []string{"adult", "acquisition-adjacent"}
 
@@ -243,6 +243,12 @@ type Bundle struct {
 	// across fixed placements (core-204). Plugins supply bounded data only,
 	// never HTML, scripts, styles, or custom views.
 	Surfaces []SurfaceSpec `json:",omitempty"`
+	// PlayerSpecs declares how the host player presents this plugin's plays
+	// (ADR-0246): transport, inputs, info sheet, playback options, queue,
+	// markers and overflow entries, each from a closed shape-named
+	// vocabulary. Empty keeps the host's stream-shape defaults. ValidateBundle
+	// rejects invalid specs with a *PlayerSpecError.
+	PlayerSpecs []PlayerSpec `json:",omitempty"`
 }
 
 // PartyTerms names the parts of core's generic party session (ADR-0237) for

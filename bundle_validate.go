@@ -997,6 +997,9 @@ func ValidateBundle(bundle Bundle) error {
 	if err := ValidateSurfaceSpecs(bundle.ID, bundle); err != nil {
 		return err
 	}
+	if err := validatePlayerSpecs(bundle); err != nil {
+		return err
+	}
 	return validateLabelMaps(bundle)
 }
 

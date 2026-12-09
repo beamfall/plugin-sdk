@@ -53,6 +53,31 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.7.0: plugin-declared Player Spec
+
+The `v0.7.0` minor release (`const Version = "0.7.0"`, CORE-3869, ADR-0246)
+adds `Bundle.PlayerSpecs` and the `PlayerSpec` contract. It is additive: a
+bundle that declares no Player Specs serializes and validates exactly as under
+`v0.6.0`, and no existing exported API changes. `v0.6.1` was tagged while
+`bundle.go` still reported `0.6.0`; that tag is never moved, and `v0.7.0` is
+the next unused identity.
+
+- The types and closed vocabularies match core's
+  `contracts/player-spec/v1/schema.json`, vendored with `presets.json` and
+  `vectors-resolution.json` from core commit `76c9c3dc1`
+  (`contracts/player-spec/v1/PROVENANCE.md`). A schema change in core is a
+  new vendored copy and a new SDK release, never a silent drift.
+- `ValidateBundle` reports invalid specs as `*PlayerSpecError` diagnostics with
+  the same codes and paths core reports; a spec with a newer `schemaVersion`
+  is skipped with a warning so older SDKs stay forward-compatible.
+- `RunBundleConformance` adds the Player Spec negative corpus. A plugin whose
+  bundle declares no Player Specs passes it unchanged.
+
+The compatibility matrix stays recorded against SDK `0.6.0` until the
+first-party plugins re-release with an SDK ceiling of `0.7.0`; their rows are
+then re-recorded with the new revisions and digests and
+`compatibility/matrix_test.go` moves to `0.7.0` in the same change.
+
 ## v0.6.0: dynamic addon foundation and runtime contracts
 
 The `v0.6.0` minor release (`const Version = "0.6.0"`) adds the additive

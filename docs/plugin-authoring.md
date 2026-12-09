@@ -76,8 +76,8 @@ A Tier 2 addon adds a compiled `plugin.wasm` binary inside the `.bfp` archive:
   "formatVersion": 1,
   "pluginID": "example-companion",
   "version": "1.0.0",
-  "sdkFloor": "0.6.0",
-  "sdkCeiling": "0.6.0",
+  "sdkFloor": "0.7.0",
+  "sdkCeiling": "0.7.0",
   "runtime": "wasm-wasi-v1",
   "wasmEntry": "plugin.wasm",
   "wasmSHA256": "<lowercase-64-hex-sha256>",
@@ -1075,6 +1075,22 @@ SDK primitives:
   declared `Risk`, `RequiredPermissions`, and typed `InputFields` (including
   conditional `VisibleWhen` rules). Clients render native controls and
   confirmations while Core authorizes and performs the action.
+- **`PlayerSpec` (`Bundle.PlayerSpecs`)**: Declares how the host player
+  presents the plugin's plays (ADR-0246): transport rows, skip intervals,
+  directional and system-skip inputs, info sheet tabs, playback options,
+  up-next and post-play, Marker affordances and overflow (`more`) entries.
+  Each spec `extends` a host preset (`PlayerSpecPresets()`) and overrides only
+  what differs; `appliesTo` selects plays by the bundle's own `EntityKinds`
+  names and `MediaClasses`, and the most specific selector wins. Every value
+  comes from a closed shape-named vocabulary (`PlayerSpecControls()`,
+  `PlayerSpecTabs()`, ...); a plugin Action reaches the overflow menu as
+  `action:<id>`, at most four of them. `requiredCapabilities` lists the
+  `PlayerSpecCapabilityIDs()` a client must render for the plugin to play at
+  all, and each must be used by the spec. `ValidateBundle` rejects an invalid
+  spec with a `*PlayerSpecError` whose diagnostics name each violation
+  (`ValidatePlayerSpecs` runs the same rules on raw JSON); a spec declaring a
+  newer `schemaVersion` is ignored with a warning, not rejected. The contract
+  schema and validation vectors are vendored under `contracts/player-spec/v1/`.
 
 Clients own native rendering, responsive layout, focus/accessibility semantics,
 and performance adaptations. Plugins never ship HTML, JavaScript, CSS, SwiftUI,
@@ -1250,7 +1266,10 @@ Every plugin pins golden vectors with `sdktest` in its own
 `conformance_test.go`:
 
 - `sdktest.RunBundleConformance` — Bundle + locale invariants. Every plugin
-  has a Bundle, so **every plugin calls this one**.
+  has a Bundle, so **every plugin calls this one**. It includes
+  `RequirePlayerSpecNegativeCorpus`, which proves invalid Player Specs are
+  rejected with their named diagnostic codes whether or not the bundle
+  declares any.
 - `sdktest.RunConformance` — golden filename-parse vectors for the
   `FilenameParser` (includes the determinism check). The vector table must
   also clear a coverage floor: at least one `WantOK: false` vector (a
