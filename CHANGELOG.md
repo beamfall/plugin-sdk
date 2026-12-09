@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.7.2
+
+- Module patch: `const Version` stays `"0.7.1"`, as for `v0.6.1`, and no
+  exported API changes. It publishes the compatibility rows adult, photos and
+  requests need to pin a release (CORE-3903). `v0.7.1` stays as tagged.
+- Records adult, photos and requests at `sdkVersion` `0.7.1` with the exact
+  declared range `[0.7.1, 0.7.1]`, each bound to the plugin revision and
+  `git archive` digest that raised its floor. All ten first-party plugins are
+  now recorded at one `sdkVersion`, so the per-consumer legacy version in the
+  matrix test is gone.
+
 ## v0.7.1
 
 - Sets `Version = "0.7.1"`. This patch changes no exported API; it publishes

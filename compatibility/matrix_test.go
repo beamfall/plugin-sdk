@@ -16,18 +16,6 @@ import (
 // wantSDKVersion is the SDK this tree embeds; conformance verifies against it.
 const wantSDKVersion = sdk.Version
 
-// legacySDKVersion is the SDK the consumers that declare no Player Specs were
-// last recorded against; they re-record when they next re-release.
-const legacySDKVersion = "0.6.0"
-
-func wantSDKVersionFor(id sdk.ID) string {
-	switch id {
-	case "adult", "photos", "requests":
-		return legacySDKVersion
-	}
-	return wantSDKVersion
-}
-
 func matrixBundle(entry Entry) sdk.Bundle {
 	return sdk.Bundle{
 		ID:           entry.ConsumerID,
@@ -50,10 +38,9 @@ func TestCanonicalMatrixIsExactAndCurrent(t *testing.T) {
 	seen := map[sdk.ID]bool{}
 	revisionPattern := regexp.MustCompile(`^[0-9a-f]{40}$`)
 	digestPattern := regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	var adult sdk.Bundle
 	for _, entry := range got {
-		if wantVer := wantSDKVersionFor(entry.ConsumerID); entry.SDKVersion != wantVer {
-			t.Errorf("%s matrix SDK = %s, want consumer-pinned %s", entry.ConsumerID, entry.SDKVersion, wantVer)
+		if entry.SDKVersion != wantSDKVersion {
+			t.Errorf("%s matrix SDK = %s, want %s", entry.ConsumerID, entry.SDKVersion, wantSDKVersion)
 		}
 		if seen[entry.ConsumerID] {
 			t.Errorf("duplicate matrix consumer %s", entry.ConsumerID)
@@ -74,15 +61,6 @@ func TestCanonicalMatrixIsExactAndCurrent(t *testing.T) {
 		if err := Verify(matrixBundle(entry), entry.SDKVersion); err != nil {
 			t.Errorf("%s matrix verification: %v", entry.ConsumerID, err)
 		}
-		if entry.ConsumerID == "adult" {
-			adult = matrixBundle(entry)
-		}
-	}
-	if adult.ID != "adult" || adult.SDKFloor != "0.4.7" {
-		t.Errorf("adult matrix identity/floor = %s/%s, want adult/0.4.7", adult.ID, adult.SDKFloor)
-	}
-	if err := Verify(adult, wantSDKVersionFor("adult")); err != nil {
-		t.Errorf("adult historical floor %s does not verify against recorded SDK %s: %v", adult.SDKFloor, wantSDKVersionFor("adult"), err)
 	}
 	for _, id := range wantIDs {
 		if !seen[id] {

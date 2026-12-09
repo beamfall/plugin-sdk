@@ -2,11 +2,11 @@
   {
     "consumerID": "adult",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "71efaf42e2eda7478b1e139b21fb87774ca6341d",
-    "consumerDigest": "sha256:1b2690dd6e2d59fabb596d34a71fa0c03ac87d76316bb96e7a86581cdd5c4569",
-    "sdkVersion": "0.6.0",
-    "sdkFloor": "0.4.7",
-    "sdkCeiling": "0.6.0",
+    "consumerRevision": "33afba7b672d255257a73f6011634bda224e68e3",
+    "consumerDigest": "sha256:571e12d178ec9887f1ec36b43d81015eb383fa21196669045ecd27fa2f982129",
+    "sdkVersion": "0.7.1",
+    "sdkFloor": "0.7.1",
+    "sdkCeiling": "0.7.1",
     "conformanceTest": "beamfall-plugin-adult/conformance_test.go"
   },
   {
@@ -72,11 +72,11 @@
   {
     "consumerID": "photos",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "b2f133d7ba164ddf129237362330fbeb261c2bf2",
-    "consumerDigest": "sha256:cb86cd8a3ac9da9daeed9e915758c2e4f8d8ff915f4078ca108113578e3a198b",
-    "sdkVersion": "0.6.0",
-    "sdkFloor": "0.4.7",
-    "sdkCeiling": "0.6.0",
+    "consumerRevision": "990f574a30b84734fd71855d81212d83c951c94f",
+    "consumerDigest": "sha256:1d57ee5b715a0d98c5737ceb11c7a092d1d6cc900309cb4dc1c13bb7e2d47e68",
+    "sdkVersion": "0.7.1",
+    "sdkFloor": "0.7.1",
+    "sdkCeiling": "0.7.1",
     "conformanceTest": "beamfall-plugin-photos/conformance_test.go"
   },
   {
@@ -92,11 +92,11 @@
   {
     "consumerID": "requests",
     "consumerVersion": "0.0.1",
-    "consumerRevision": "2109b5898c80985a56b04c06980dd6f3df4e8988",
-    "consumerDigest": "sha256:22de47ae28c4b08f47e2bb1a16a1bb39a5d8d495bd7ebb3608e58c907f6f2fe6",
-    "sdkVersion": "0.6.0",
-    "sdkFloor": "0.4.7",
-    "sdkCeiling": "0.6.0",
+    "consumerRevision": "dc1fc14ac5adfbcde64952bfb54ffb09dedb9b05",
+    "consumerDigest": "sha256:10220001cc085dee5ff2a2f26c214d40e5e197dd2590a41e0ccc54a377c26535",
+    "sdkVersion": "0.7.1",
+    "sdkFloor": "0.7.1",
+    "sdkCeiling": "0.7.1",
     "conformanceTest": "beamfall-plugin-requests/conformance_test.go"
   }
 ]

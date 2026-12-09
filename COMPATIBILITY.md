@@ -83,7 +83,9 @@ API. It records the seven first-party plugins that declare Player Specs
 (audiobook, familyarchive, filmtv, karaoke, livetv, music, podcasts) at
 `sdkVersion` `0.7.1` with the exact declared range `[0.7.1, 0.7.1]`: a
 floor of `0.7.0` would claim an SDK that has no rows for it. adult, photos
-and requests keep their `0.6.0` rows until they next re-release.
+and requests kept their `0.6.0` rows until `v0.7.2` (CORE-3903), a module
+patch that leaves `const Version` at `0.7.1` and records them at `0.7.1` with
+the same two-commit procedure below; they pin `v0.7.2`.
 
 Conformance verifies a bundle against the running SDK's `const Version`, so a
 row must name the SDK that carries it, and the plugin must declare a ceiling
