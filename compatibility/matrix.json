@@ -2,8 +2,8 @@
   {
     "consumerID": "adult",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "33afba7b672d255257a73f6011634bda224e68e3",
-    "consumerDigest": "sha256:571e12d178ec9887f1ec36b43d81015eb383fa21196669045ecd27fa2f982129",
+    "consumerRevision": "7a6188b22b5800279f0f22fc3409a2e738a40482",
+    "consumerDigest": "sha256:ab51e51589d11d7dae3d661a31a207105045ee719fee7128be84c7cfca6a4861",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
@@ -72,8 +72,8 @@
   {
     "consumerID": "photos",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "990f574a30b84734fd71855d81212d83c951c94f",
-    "consumerDigest": "sha256:1d57ee5b715a0d98c5737ceb11c7a092d1d6cc900309cb4dc1c13bb7e2d47e68",
+    "consumerRevision": "9369752032767a87e932bbcb2794dc6d9b3ae941",
+    "consumerDigest": "sha256:fae6c006f617da80c0526cc8cf502e800882332d3988e709b0997cb82b5cb326",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
@@ -92,8 +92,8 @@
   {
     "consumerID": "requests",
     "consumerVersion": "0.0.1",
-    "consumerRevision": "dc1fc14ac5adfbcde64952bfb54ffb09dedb9b05",
-    "consumerDigest": "sha256:10220001cc085dee5ff2a2f26c214d40e5e197dd2590a41e0ccc54a377c26535",
+    "consumerRevision": "28d9a0c566bb88813bd5b46f3eb6e59c60b8b34a",
+    "consumerDigest": "sha256:7886530391b42eae013c611d9028a7f420cdd3dbbe4e9edc5f6f2510780d8c20",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
