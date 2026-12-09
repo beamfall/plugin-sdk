@@ -243,7 +243,7 @@ func TestPlayerSpecVocabularyAccessorsReturnCopies(t *testing.T) {
 		t.Fatal("PlayerSpecControls exposes the package slice")
 	}
 	ids := PlayerSpecCapabilityIDs()
-	if !slices.IsSorted(ids) || len(ids) != 54 {
+	if !slices.IsSorted(ids) || len(ids) != 56 {
 		t.Fatalf("capability ids: sorted=%v len=%d", slices.IsSorted(ids), len(ids))
 	}
 }

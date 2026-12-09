@@ -286,3 +286,29 @@ func TestPlayerSpecErrorMessage(t *testing.T) {
 		t.Fatal("HasCode reported an absent code")
 	}
 }
+
+// TestPlayerSpecAcceptsScrubberSkipAndQueueInputs covers the Player Spec 1.2.0
+// vocabulary: inputs.horizontal skip-interval-scrubber and inputs.vertical
+// queue validate, and an unknown value still does not.
+func TestPlayerSpecAcceptsScrubberSkipAndQueueInputs(t *testing.T) {
+	ctx := PlayerSpecContext{MediaClasses: []string{"audio"}, EntityKinds: []string{"episode"}}
+	spec := func(inputs string) json.RawMessage {
+		return json.RawMessage(`{"schemaVersion":1,"id":"episode","appliesTo":{"entityKinds":["episode"]},"extends":"audio-long-form","inputs":` + inputs + `}`)
+	}
+	accepted, diags := ValidatePlayerSpecs([]json.RawMessage{spec(`{"horizontal":"skip-interval-scrubber","vertical":"queue"}`)}, ctx)
+	if !slices.Equal(accepted, []string{"episode"}) || len(diags) != 0 {
+		t.Fatalf("accepted=%v diags=%v", accepted, diags)
+	}
+	accepted, diags = ValidatePlayerSpecs([]json.RawMessage{spec(`{"horizontal":"scrubber","vertical":"queues"}`)}, ctx)
+	if accepted != nil || len(diags) != 2 {
+		t.Fatalf("unknown values: accepted=%v diags=%v", accepted, diags)
+	}
+	for _, v := range []string{"skip-interval-scrubber"} {
+		if !slices.Contains(PlayerSpecHorizontalInputs(), v) {
+			t.Fatalf("horizontal vocabulary lacks %q", v)
+		}
+	}
+	if !slices.Contains(PlayerSpecVerticalInputs(), "queue") {
+		t.Fatal("vertical vocabulary lacks queue")
+	}
+}

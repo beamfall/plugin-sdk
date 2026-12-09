@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.7.3
+
+- Module patch: `const Version` stays `"0.7.1"` and no exported function or type
+  changes (CORE-3904, CORE-3872). Plugins declare an SDK ceiling of `0.7.1`, and
+  core refuses a plugin whose ceiling is below the SDK, so the ABI number cannot move.
+- Adds `skip-interval-scrubber` to the `inputs.horizontal` vocabulary and `queue` to
+  `inputs.vertical` (`PlayerSpecHorizontalInputs`, `PlayerSpecVerticalInputs`), and with
+  them the capability IDs `playerspec-horizontal-skip-interval-scrubber` and
+  `playerspec-vertical-queue` (`PlayerSpecCapabilityIDs` now returns 56). Refreshes the
+  vendored `contracts/player-spec/v1` files from core `7ba7e7085` (presets 1.2.0).
+  Only podcasts declares the new horizontal value; its row is recorded as before.
+
 ## v0.7.2
 
 - Module patch: `const Version` stays `"0.7.1"`, as for `v0.6.1`, and no

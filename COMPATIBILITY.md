@@ -87,6 +87,10 @@ and requests kept their `0.6.0` rows until `v0.7.2` (CORE-3903), a module
 patch that leaves `const Version` at `0.7.1` and records them at `0.7.1` with
 the same two-commit procedure below; they pin `v0.7.2`.
 
+The `v0.7.3` patch (CORE-3904) is also a module patch that leaves `const Version`
+at `0.7.1`. It adds two Player Spec vocabulary values and needs no matrix change
+for the other nine plugins; podcasts adopts `skip-interval-scrubber` and pins `v0.7.3`.
+
 Conformance verifies a bundle against the running SDK's `const Version`, so a
 row must name the SDK that carries it, and the plugin must declare a ceiling
 that admits it. A row also binds the plugin's exact revision and `git archive`

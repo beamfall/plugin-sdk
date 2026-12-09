@@ -262,9 +262,9 @@ var (
 		"sleep-timer", "chapters", "up-next", "lyrics", "visualizer",
 		"favorite", "audio-subtitles", "key-tempo", "info", "more",
 	}
-	playerSpecHorizontal   = []string{"scrub", "skip-interval", "item", "chapter", playerSpecNone}
+	playerSpecHorizontal   = []string{"scrub", "skip-interval", "skip-interval-scrubber", "item", "chapter", playerSpecNone}
 	playerSpecNextPrevious = []string{"item", "chapter", "skip-interval"}
-	playerSpecVertical     = []string{"default", playerSpecNone}
+	playerSpecVertical     = []string{"default", "queue", playerSpecNone}
 	playerSpecSystemSkip   = []string{"interval", "track"}
 	playerSpecTabs         = []string{"info", "tech", "chapters", "items", "audio", "subtitles", "playback", "lyrics", "queue"}
 	playerSpecWhens        = []string{
