@@ -1,5 +1,16 @@
 # Changelog
 
+## v0.7.1
+
+- Sets `Version = "0.7.1"`. This patch changes no exported API; it publishes
+  the compatibility rows the first-party plugins need to adopt the Player Spec
+  release (CORE-3894). `v0.7.0` stays as tagged.
+- Re-records `compatibility/matrix.json` for audiobook, familyarchive, filmtv,
+  karaoke, livetv, music and podcasts at `sdkVersion` `0.7.1` with the
+  exact declared range `[0.7.1, 0.7.1]`, each bound to the plugin revision
+  and `git archive` digest that raised its floor and ceiling (CORE-3871). adult, photos and
+  requests declare no Player Specs and keep their `0.6.0` rows.
+
 ## v0.7.0
 
 - Sets `Version = "0.7.0"` for the plugin-declared Player Spec release

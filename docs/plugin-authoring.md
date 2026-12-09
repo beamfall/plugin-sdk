@@ -77,7 +77,7 @@ A Tier 2 addon adds a compiled `plugin.wasm` binary inside the `.bfp` archive:
   "pluginID": "example-companion",
   "version": "1.0.0",
   "sdkFloor": "0.7.0",
-  "sdkCeiling": "0.7.0",
+  "sdkCeiling": "0.7.1",
   "runtime": "wasm-wasi-v1",
   "wasmEntry": "plugin.wasm",
   "wasmSHA256": "<lowercase-64-hex-sha256>",

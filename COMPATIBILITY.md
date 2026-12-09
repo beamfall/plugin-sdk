@@ -73,10 +73,29 @@ the next unused identity.
 - `RunBundleConformance` adds the Player Spec negative corpus. A plugin whose
   bundle declares no Player Specs passes it unchanged.
 
-The compatibility matrix stays recorded against SDK `0.6.0` until the
-first-party plugins re-release with an SDK ceiling of `0.7.0`; their rows are
-then re-recorded with the new revisions and digests and
-`compatibility/matrix_test.go` moves to `0.7.0` in the same change.
+`v0.7.0` itself carries no matrix rows for `0.7.0`, so no first-party plugin
+can pass `RunBundleConformance` against it. `v0.7.1` carries those rows.
+
+## v0.7.1: Player Spec compatibility rows
+
+The `v0.7.1` patch (`const Version = "0.7.1"`, CORE-3894) changes no exported
+API. It records the seven first-party plugins that declare Player Specs
+(audiobook, familyarchive, filmtv, karaoke, livetv, music, podcasts) at
+`sdkVersion` `0.7.1` with the exact declared range `[0.7.1, 0.7.1]`: a
+floor of `0.7.0` would claim an SDK that has no rows for it. adult, photos
+and requests keep their `0.6.0` rows until they next re-release.
+
+Conformance verifies a bundle against the running SDK's `const Version`, so a
+row must name the SDK that carries it, and the plugin must declare a ceiling
+that admits it. A row also binds the plugin's exact revision and `git archive`
+digest, and a plugin's `go.sum` must name the SDK's module hash, so the row
+cannot point at the commit that pins `v0.7.1`. Each plugin therefore lands two
+commits before `go.mod` moves: the first raises `SDKCeiling` to `0.7.1`, the
+second raises `SDKFloor` to `0.7.1` and is the revision the row records. `go.mod` moves to `v0.7.1` once the tag exists, and `main`
+then re-records each row at that pinned commit, as after earlier releases.
+`TestCanonicalMatrixMatchesRecordedConsumerHistory` accepts a recorded
+revision that the plugin's `main` has moved past, and the
+bundle identity and declared range are the same at both commits.
 
 ## v0.6.0: dynamic addon foundation and runtime contracts
 

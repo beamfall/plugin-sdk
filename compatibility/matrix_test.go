@@ -13,9 +13,18 @@ import (
 	sdk "github.com/beamfall/plugin-sdk"
 )
 
-const wantSDKVersion = "0.6.0"
+// wantSDKVersion is the SDK this tree embeds; conformance verifies against it.
+const wantSDKVersion = sdk.Version
 
-func wantSDKVersionFor(_ sdk.ID) string {
+// legacySDKVersion is the SDK the consumers that declare no Player Specs were
+// last recorded against; they re-record when they next re-release.
+const legacySDKVersion = "0.6.0"
+
+func wantSDKVersionFor(id sdk.ID) string {
+	switch id {
+	case "adult", "photos", "requests":
+		return legacySDKVersion
+	}
 	return wantSDKVersion
 }
 
@@ -72,8 +81,8 @@ func TestCanonicalMatrixIsExactAndCurrent(t *testing.T) {
 	if adult.ID != "adult" || adult.SDKFloor != "0.4.7" {
 		t.Errorf("adult matrix identity/floor = %s/%s, want adult/0.4.7", adult.ID, adult.SDKFloor)
 	}
-	if err := Verify(adult, wantSDKVersion); err != nil {
-		t.Errorf("adult historical floor %s does not verify against recorded SDK %s: %v", adult.SDKFloor, wantSDKVersion, err)
+	if err := Verify(adult, wantSDKVersionFor("adult")); err != nil {
+		t.Errorf("adult historical floor %s does not verify against recorded SDK %s: %v", adult.SDKFloor, wantSDKVersionFor("adult"), err)
 	}
 	for _, id := range wantIDs {
 		if !seen[id] {
@@ -157,7 +166,16 @@ func assertBundleRange(t *testing.T, entry Entry, source string) {
 }
 
 func TestVerifyRejectsUnprovedCompatibility(t *testing.T) {
-	base := matrixBundle(Entries()[0])
+	var base sdk.Bundle
+	for _, entry := range Entries() {
+		if entry.SDKVersion == wantSDKVersion {
+			base = matrixBundle(entry)
+			break
+		}
+	}
+	if base.ID == "" {
+		t.Fatalf("no matrix entry records SDK %s", wantSDKVersion)
+	}
 	tests := []struct {
 		name string
 		edit func(*sdk.Bundle) string
@@ -171,9 +189,13 @@ func TestVerifyRejectsUnprovedCompatibility(t *testing.T) {
 			bundle.Version = "0.1.1"
 			return wantSDKVersion
 		}, "no producer compatibility evidence"},
-		{"unregistered SDK version", func(_ *sdk.Bundle) string {
+		{"SDK version outside the declared range", func(_ *sdk.Bundle) string {
 			return "0.1.5"
 		}, "does not support"},
+		{"in-range SDK version without a row", func(bundle *sdk.Bundle) string {
+			bundle.SDKCeiling = "0.99.0"
+			return "0.99.0"
+		}, "no producer compatibility evidence"},
 		{"new SDK major", func(bundle *sdk.Bundle) string {
 			bundle.SDKCeiling = "1.0.0"
 			return "1.0.0"

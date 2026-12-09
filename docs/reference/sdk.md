@@ -189,7 +189,7 @@ const PlayerSpecSchemaVersion = 1
 PlayerSpecSchemaVersion is the newest Player Spec schema this SDK validates (ADR-0246). A spec that declares a newer schemaVersion is ignored with a warning rather than rejected, so an older host never misrenders it.
 
 ```go
-const Version = "0.7.0"
+const Version = "0.7.1"
 ```
 
 Version is the exact SDK semver identity embedded by a Core build.
