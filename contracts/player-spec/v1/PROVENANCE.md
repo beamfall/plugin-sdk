@@ -3,6 +3,9 @@
 These files are byte-identical copies of the core-owned `player-spec` contract boundary
 (ADR-0246), taken from `github.com/beamfall/beamfall` at commit
 `76c9c3dc16df7b4bc5d105bb41bfefb5cfc711c3` (`contracts/player-spec/v1/`, contract version 1.0.0).
+The three files are unchanged at the reviewed core head
+`98792262b01b7a9ec16339ec548c6dcb0a97e13d` (`playerspec-2-core`); its changes since `76c9c3dc1` are
+resolver-only (`internal/playerspec/resolve.go` guarantees), which this SDK does not port.
 Core is the producer; this SDK is a registered consumer. Do not edit them here: change the
 contract in core, then refresh this copy before core pins the new version.
 
