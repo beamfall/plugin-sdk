@@ -156,6 +156,13 @@ if [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
   python3 -I contracts/validate-downstream-receipt.py --controls
 fi
 
+if [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
+  # Pinned actions with exact version comments, `permissions: {}` defaults and explicit
+  # per-job grants (CORE-0502); the check proves itself red on planted workflows first.
+  echo "== workflow least-authority policy =="
+  python3 -I script/workflow_policy.py
+fi
+
 echo "== release identity =="
 go test ./... -run 'TestReleaseVersion(Context|Invariant)$' -count=1
 while IFS= read -r head_tag; do
