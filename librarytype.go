@@ -181,19 +181,20 @@ func (f LibrarySetupField) IsList() bool {
 	return f.Type == SetupFieldURLList || f.Type == SetupFieldTextList || f.Type == SetupFieldHeaderList
 }
 
-// LibrarySetupHeader is one header-list entry. Value is secret: String,
-// GoString, Format, LogValue and MarshalJSON print the name only.
+// LibrarySetupHeader is one header-list entry. Value is secret, and Name is
+// unvalidated owner input that may hold a misplaced secret: String,
+// GoString, Format, LogValue and MarshalJSON print neither.
 type LibrarySetupHeader struct {
 	Name  string
 	Value string
 }
 
-func (h LibrarySetupHeader) String() string { return "LibrarySetupHeader{" + h.Name + ": [redacted]}" }
+func (h LibrarySetupHeader) String() string { return "LibrarySetupHeader{[redacted]}" }
 
 // GoString redacts like String.
 func (h LibrarySetupHeader) GoString() string { return h.String() }
 
-// Format redacts like String for every verb.
+// Format redacts like String for every verb fmt routes through Format.
 func (h LibrarySetupHeader) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(h.String())) }
 
 // LogValue redacts like String.
@@ -201,7 +202,7 @@ func (h LibrarySetupHeader) LogValue() slog.Value { return slog.StringValue(h.St
 
 // MarshalJSON encodes h with its value redacted.
 func (h LibrarySetupHeader) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct{ Name, Value string }{h.Name, redactedSetupValue})
+	return json.Marshal(struct{ Name, Value string }{redactedSetupValue, redactedSetupValue})
 }
 
 const redactedSetupValue = "[redacted]"
@@ -225,7 +226,7 @@ func (v LibrarySetupValue) String() string {
 // GoString redacts like String.
 func (v LibrarySetupValue) GoString() string { return v.String() }
 
-// Format redacts like String for every verb.
+// Format redacts like String for every verb fmt routes through Format.
 func (v LibrarySetupValue) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(v.String())) }
 
 // LogValue redacts like String.
@@ -236,7 +237,9 @@ func (v LibrarySetupValue) MarshalJSON() ([]byte, error) { return json.Marshal(v
 
 // LibrarySetupInput is the owner's whole setup input. It may carry secrets
 // and its field names are unvalidated: String, GoString, Format, LogValue and
-// MarshalJSON print counts only.
+// MarshalJSON print counts only. Go's fmt does not call these methods for an
+// unexported struct field, so never hold setup input in an unexported field
+// of a value that is formatted or logged; log input.String() instead.
 type LibrarySetupInput struct {
 	Folders []string
 	Values  []LibrarySetupValue
@@ -272,7 +275,7 @@ func (in LibrarySetupInput) String() string {
 // GoString redacts like String.
 func (in LibrarySetupInput) GoString() string { return in.String() }
 
-// Format redacts like String for every verb.
+// Format redacts like String for every verb fmt routes through Format.
 func (in LibrarySetupInput) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(in.String())) }
 
 // LogValue redacts like String.
@@ -360,6 +363,39 @@ type LibrarySetupValidator interface {
 // refused so the host can offer a retry against the same Library.
 type LibrarySetupApplier interface {
 	ApplyLibrarySetup(ctx context.Context, libraryID, typeID string, input LibrarySetupInput) (LibrarySetupResult, error)
+}
+
+// SanitizeLibrarySetupRefusals returns refusals fit to forward to a client:
+// a refusal from a plugin hook whose Field is not declared in spec (or
+// SetupFieldFolders or SetupFieldUnknown) becomes a SetupFieldUnknown
+// refusal, a Code outside the SetupRefusal vocabulary becomes
+// SetupRefusalRejected, and an Index below -1 becomes -1. Hosts call it on
+// every LibrarySetupValidator and LibrarySetupApplier result, since those
+// strings are plugin-controlled.
+func SanitizeLibrarySetupRefusals(spec LibrarySetupSpec, refusals []LibrarySetupRefusal) []LibrarySetupRefusal {
+	if len(refusals) == 0 {
+		return nil
+	}
+	out := make([]LibrarySetupRefusal, len(refusals))
+	for i, r := range refusals {
+		if _, ok := spec.field(r.Field); !ok && r.Field != SetupFieldFolders && r.Field != SetupFieldUnknown {
+			r.Field = SetupFieldUnknown
+		}
+		if !slices.Contains(setupRefusalCodes, r.Code) {
+			r.Code = SetupRefusalRejected
+		}
+		if r.Index < -1 {
+			r.Index = -1
+		}
+		out[i] = r
+	}
+	return out
+}
+
+var setupRefusalCodes = []string{
+	SetupRefusalRequired, SetupRefusalUnknownField, SetupRefusalDuplicate, SetupRefusalShape,
+	SetupRefusalInvalidURL, SetupRefusalPattern, SetupRefusalTooLong, SetupRefusalTooMany,
+	SetupRefusalOption, SetupRefusalFoldersMin, SetupRefusalFoldersMax, SetupRefusalRejected,
 }
 
 // LibrarySetupResult reports what an applier refused.

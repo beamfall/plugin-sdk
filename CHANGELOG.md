@@ -14,10 +14,12 @@
 - Adds `ValidateLibrarySetupInput`, whose `*LibrarySetupError` refusals name a
   declared field (or `unknown` by position), item index and closed code, with
   no free text and never a value. `LibrarySetupInput`, `LibrarySetupValue` and
-  `LibrarySetupHeader` redact themselves under `fmt`, `slog` and JSON, and
+  `LibrarySetupHeader` (name and value) redact themselves under `fmt`, `slog`
+  and JSON (fmt cannot redact an unexported field of an enclosing struct), and
   `NonSecret` drops secret field values. Visibility conditions resolve in
   declaration order.
-- Adds the optional hooks `LibrarySetupValidator` and `LibrarySetupApplier`.
+- Adds the optional hooks `LibrarySetupValidator` and `LibrarySetupApplier`,
+  and `SanitizeLibrarySetupRefusals`, which hosts run on every hook result.
 
 ## v0.7.3
 

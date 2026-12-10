@@ -2433,7 +2433,7 @@ type LibrarySetupHeader struct {
 }
 ```
 
-LibrarySetupHeader is one header-list entry. Value is secret: String, GoString, Format, LogValue and MarshalJSON print the name only.
+LibrarySetupHeader is one header-list entry. Value is secret, and Name is unvalidated owner input that may hold a misplaced secret: String, GoString, Format, LogValue and MarshalJSON print neither.
 
 ### func (LibrarySetupHeader) Format
 
@@ -2441,7 +2441,7 @@ LibrarySetupHeader is one header-list entry. Value is secret: String, GoString, 
 func (h LibrarySetupHeader) Format(f fmt.State, _ rune)
 ```
 
-Format redacts like String for every verb.
+Format redacts like String for every verb fmt routes through Format.
 
 ### func (LibrarySetupHeader) GoString
 
@@ -2482,7 +2482,7 @@ type LibrarySetupInput struct {
 }
 ```
 
-LibrarySetupInput is the owner's whole setup input. It may carry secrets and its field names are unvalidated: String, GoString, Format, LogValue and MarshalJSON print counts only.
+LibrarySetupInput is the owner's whole setup input. It may carry secrets and its field names are unvalidated: String, GoString, Format, LogValue and MarshalJSON print counts only. Go's fmt does not call these methods for an unexported struct field, so never hold setup input in an unexported field of a value that is formatted or logged; log input.String() instead.
 
 ### func (LibrarySetupInput) Format
 
@@ -2490,7 +2490,7 @@ LibrarySetupInput is the owner's whole setup input. It may carry secrets and its
 func (in LibrarySetupInput) Format(f fmt.State, _ rune)
 ```
 
-Format redacts like String for every verb.
+Format redacts like String for every verb fmt routes through Format.
 
 ### func (LibrarySetupInput) GoString
 
@@ -2549,6 +2549,14 @@ type LibrarySetupRefusal struct {
 ```
 
 LibrarySetupRefusal refuses one field, or one item of a list field when Index is 0 or more (-1 means the field as a whole). Field is always a declared field name, SetupFieldFolders or SetupFieldUnknown, and Code one of the SetupRefusal codes: a refusal carries no free text, so a host can forward it and render its own copy without risking a secret.
+
+### func SanitizeLibrarySetupRefusals
+
+```go
+func SanitizeLibrarySetupRefusals(spec LibrarySetupSpec, refusals []LibrarySetupRefusal) []LibrarySetupRefusal
+```
+
+SanitizeLibrarySetupRefusals returns refusals fit to forward to a client: a refusal from a plugin hook whose Field is not declared in spec (or SetupFieldFolders or SetupFieldUnknown) becomes a SetupFieldUnknown refusal, a Code outside the SetupRefusal vocabulary becomes SetupRefusalRejected, and an Index below -1 becomes -1. Hosts call it on every LibrarySetupValidator and LibrarySetupApplier result, since those strings are plugin-controlled.
 
 ## type LibrarySetupResult
 
@@ -2609,7 +2617,7 @@ LibrarySetupValue is the owner's input for one field: Value for scalar fields, V
 func (v LibrarySetupValue) Format(f fmt.State, _ rune)
 ```
 
-Format redacts like String for every verb.
+Format redacts like String for every verb fmt routes through Format.
 
 ### func (LibrarySetupValue) GoString
 

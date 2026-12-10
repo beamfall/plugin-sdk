@@ -93,7 +93,7 @@ submitted name, which may be a misplaced secret.
 ### Requirement: Setup input redacts itself
 
 The `fmt`, `GoString`, `slog` and JSON output of `LibrarySetupInput`, `LibrarySetupValue` and
-`LibrarySetupHeader` SHALL contain no value and no submitted field name.
+`LibrarySetupHeader` SHALL contain no value, no submitted field name and no header name.
 
 #### Scenario: Input nested in a logged request
 
@@ -111,3 +111,14 @@ Hosts SHALL discover both by type assertion.
 
 - **WHEN** a host calls an applier for a provider type
 - **THEN** the input it passes is `NonSecret`, without secret field values
+
+### Requirement: Hook refusals are sanitized
+
+Hook refusals are plugin-controlled strings, so hosts SHALL pass them through
+`SanitizeLibrarySetupRefusals`, which maps an undeclared field to `unknown`, a code outside the
+closed vocabulary to `rejected`, and an index below -1 to -1.
+
+#### Scenario: Plugin returns an upstream error as a code
+
+- **WHEN** a validator hook returns a refusal whose code embeds a URL
+- **THEN** the sanitized refusal's code is `rejected`

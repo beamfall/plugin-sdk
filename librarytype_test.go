@@ -263,7 +263,7 @@ func TestLibrarySetupSecretsNeverPrinted(t *testing.T) {
 	const secret = "s3cret-token"
 	input := LibrarySetupInput{Folders: []string{"/m"}, Values: []LibrarySetupValue{
 		{Name: "playlist", Value: "https://p.example/a.m3u?token=" + secret},
-		{Name: "headers", Headers: []LibrarySetupHeader{{Name: "Authorization", Value: secret}}},
+		{Name: "headers", Headers: []LibrarySetupHeader{{Name: "Authorization", Value: secret}, {Name: secret, Value: "v"}}},
 	}}
 	var logged strings.Builder
 	slog.New(slog.NewTextHandler(&logged, nil)).Info("setup", "input", input)
@@ -350,5 +350,27 @@ func TestValidateLibrarySetupInputBadPatternFailsClosed(t *testing.T) {
 	got := strings.Join(refusalCodes(t, ValidateLibrarySetupInput(spec, LibrarySetupInput{Values: []LibrarySetupValue{{Name: "code", Value: "1"}}})), " ")
 	if want := "code[-1]=pattern"; got != want {
 		t.Fatalf("refusals = %q, want %q", got, want)
+	}
+}
+
+func TestSanitizeLibrarySetupRefusals(t *testing.T) {
+	spec := providerType().Setup
+	got := SanitizeLibrarySetupRefusals(spec, []LibrarySetupRefusal{
+		{Field: "playlist", Index: -1, Code: SetupRefusalRejected},
+		{Field: "https://u:s3cret@p.example", Index: 0, Code: SetupRefusalShape},
+		{Field: "guide", Index: -7, Code: "fetch https://s3cret failed"},
+		{Field: SetupFieldFolders, Index: 2, Code: SetupRefusalDuplicate},
+	})
+	want := []LibrarySetupRefusal{
+		{Field: "playlist", Index: -1, Code: SetupRefusalRejected},
+		{Field: SetupFieldUnknown, Index: 0, Code: SetupRefusalShape},
+		{Field: "guide", Index: -1, Code: SetupRefusalRejected},
+		{Field: SetupFieldFolders, Index: 2, Code: SetupRefusalDuplicate},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("Sanitize = %v, want %v", got, want)
+	}
+	if SanitizeLibrarySetupRefusals(spec, nil) != nil {
+		t.Fatal("Sanitize(nil) != nil")
 	}
 }
