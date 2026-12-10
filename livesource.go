@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // The live source seam (ADR-0244).
@@ -52,6 +54,13 @@ const (
 	MaxScheduleWindow = 14*24*time.Hour + 6*time.Hour
 	// MaxOriginHeaders caps LiveOrigin.Headers.
 	MaxOriginHeaders = 16
+	// MinPeerBindingIDBytes is the shortest opaque host-issued peer-binding
+	// identifier. Twenty-two base64url characters can carry 128 random bits.
+	MinPeerBindingIDBytes = 22
+	// MaxPeerBindingIDBytes caps a LiveOrigin.PeerBindingID.
+	MaxPeerBindingIDBytes = 128
+	// MaxLiveRequestTargetBytes caps a LiveOrigin.RequestTarget.
+	MaxLiveRequestTargetBytes = 2048
 )
 
 var (
@@ -192,8 +201,20 @@ const redacted = "[redacted]"
 // variables or exported fields.
 type LiveOrigin struct {
 	// URL is the absolute http or https address of the feed. It must not
-	// carry user information; send credentials in a header.
+	// carry user information; send credentials in a header. URL is mutually
+	// exclusive with PeerBindingID and RequestTarget.
 	URL string
+	// PeerBindingID is an opaque identifier Core issued while enrolling a
+	// LAN peer. It is a reference, never an authorization credential. The SDK
+	// validates only its shape; Core must require an unguessable, resolvable ID
+	// issued in the calling server, plugin, Library and device scope. A bound
+	// origin sets PeerBindingID and RequestTarget and leaves URL empty.
+	PeerBindingID string
+	// RequestTarget is the origin-form HTTP target Core sends only after the
+	// actual stream connection satisfies PeerBindingID and the target matches
+	// that binding's host-owned method/path/query policy. It cannot select a
+	// scheme, authority, address, port, interface, redirect or proxy.
+	RequestTarget string
 	// Headers are request headers core sends to the origin, in order, such
 	// as Authorization, User-Agent or Referer. At most MaxOriginHeaders.
 	Headers []OriginHeader
@@ -218,24 +239,36 @@ var deniedOriginHeaders = []string{
 	"upgrade", "te", "trailer", "keep-alive",
 }
 
-// Validate reports whether core can open o. The URL must be an absolute http
-// or https URL with a host and no user information. There may be at most
-// MaxOriginHeaders headers; each Name must be a header-name token that is not
-// refused (see OriginHeader.Name), and each Value must be free of control
-// characters other than tab. Errors wrap ErrInvalidLiveOrigin, identify a
-// header by its position, and never contain the URL or a header value.
+// Validate reports whether core can open o. An origin selects exactly one
+// route: an absolute HTTP(S) URL, or a valid PeerBindingID plus RequestTarget.
+// There may be at most MaxOriginHeaders headers; each Name must be a
+// header-name token that is not refused (see OriginHeader.Name), and each
+// Value must be free of control characters other than tab. Errors wrap
+// ErrInvalidLiveOrigin, identify a header by its position, and never contain
+// the URL, peer-binding identifier, request target or a header value.
 func (o LiveOrigin) Validate() error {
-	u, err := url.Parse(o.URL)
-	switch {
-	case err != nil:
-		return invalidLiveOrigin("unparsable URL")
-	case u.Scheme != "http" && u.Scheme != "https":
-		return invalidLiveOrigin("URL scheme is not http or https")
-	case u.Hostname() == "":
-		return invalidLiveOrigin("URL has no host")
-	case u.User != nil:
-		return invalidLiveOrigin("URL carries user information")
-	case len(o.Headers) > MaxOriginHeaders:
+	bound := o.PeerBindingID != "" || o.RequestTarget != ""
+	if o.URL != "" && bound {
+		return invalidLiveOrigin("origin route is ambiguous")
+	}
+	if bound {
+		if !ValidPeerBindingID(o.PeerBindingID) || !ValidLiveRequestTarget(o.RequestTarget) {
+			return invalidLiveOrigin("bound origin is invalid")
+		}
+	} else {
+		u, err := url.Parse(o.URL)
+		switch {
+		case err != nil:
+			return invalidLiveOrigin("unparsable URL")
+		case u.Scheme != "http" && u.Scheme != "https":
+			return invalidLiveOrigin("URL scheme is not http or https")
+		case u.Hostname() == "":
+			return invalidLiveOrigin("URL has no host")
+		case u.User != nil:
+			return invalidLiveOrigin("URL carries user information")
+		}
+	}
+	if len(o.Headers) > MaxOriginHeaders {
 		return invalidLiveOrigin(fmt.Sprintf("more than %d headers", MaxOriginHeaders))
 	}
 	for i, h := range o.Headers {
@@ -256,9 +289,31 @@ func (o LiveOrigin) Validate() error {
 // are kept for debugging.
 func (o LiveOrigin) String() string {
 	var b strings.Builder
-	b.WriteString("sdk.LiveOrigin{URL: " + redacted)
+	b.WriteString("sdk.LiveOrigin{")
+	wrote := false
+	if o.URL != "" {
+		b.WriteString("URL: " + redacted)
+		wrote = true
+	}
+	if o.PeerBindingID != "" {
+		if wrote {
+			b.WriteString(", ")
+		}
+		b.WriteString("PeerBindingID: " + redacted)
+		wrote = true
+	}
+	if o.RequestTarget != "" {
+		if wrote {
+			b.WriteString(", ")
+		}
+		b.WriteString("RequestTarget: " + redacted)
+		wrote = true
+	}
 	if len(o.Headers) > 0 {
-		b.WriteString(", Headers: [")
+		if wrote {
+			b.WriteString(", ")
+		}
+		b.WriteString("Headers: [")
 		for i, h := range o.Headers {
 			if i > 0 {
 				b.WriteString(", ")
@@ -282,9 +337,11 @@ func (o LiveOrigin) MarshalJSON() ([]byte, error) {
 		headers = []OriginHeader{}
 	}
 	return json.Marshal(struct {
-		URL     string
-		Headers []OriginHeader
-	}{redacted, headers})
+		URL           string `json:",omitempty"`
+		PeerBindingID string `json:",omitempty"`
+		RequestTarget string `json:",omitempty"`
+		Headers       []OriginHeader
+	}{redactedIfSet(o.URL), redactedIfSet(o.PeerBindingID), redactedIfSet(o.RequestTarget), headers})
 }
 
 // LogValue logs o as a group with the URL and header values redacted.
@@ -293,7 +350,25 @@ func (o LiveOrigin) LogValue() slog.Value {
 	for i, h := range o.Headers {
 		names[i] = h.Name
 	}
-	return slog.GroupValue(slog.String("URL", redacted), slog.Any("Headers", names))
+	attrs := make([]slog.Attr, 0, 4)
+	if o.URL != "" {
+		attrs = append(attrs, slog.String("URL", redacted))
+	}
+	if o.PeerBindingID != "" {
+		attrs = append(attrs, slog.String("PeerBindingID", redacted))
+	}
+	if o.RequestTarget != "" {
+		attrs = append(attrs, slog.String("RequestTarget", redacted))
+	}
+	attrs = append(attrs, slog.Any("Headers", names))
+	return slog.GroupValue(attrs...)
+}
+
+func redactedIfSet(value string) string {
+	if value == "" {
+		return ""
+	}
+	return redacted
 }
 
 // String describes h with its value redacted.
@@ -343,6 +418,135 @@ func ValidLiveSourceLocator(locator string) bool {
 		}
 	}
 	return true
+}
+
+// ValidPeerBindingID reports whether id is a bounded opaque ASCII reference
+// a host can issue for an enrolled peer. Possession of an ID never authorizes
+// an open; Core binds it to the server, plugin, Library and enrolled device.
+func ValidPeerBindingID(id string) bool {
+	if len(id) < MinPeerBindingIDBytes || len(id) > MaxPeerBindingIDBytes {
+		return false
+	}
+	for i := range len(id) {
+		c := id[i]
+		if ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || ('0' <= c && c <= '9') || c == '-' || c == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// ValidLiveRequestTarget reports whether target is a bounded origin-form HTTP
+// request target that cannot choose network authority and does not use a
+// recognized credential-carrier name. Syntax cannot prove that an arbitrary
+// value is not secret; Core must also enforce the binding's target policy.
+func ValidLiveRequestTarget(target string) bool {
+	if target == "" || len(target) > MaxLiveRequestTargetBytes || !utf8.ValidString(target) ||
+		target[0] != '/' || strings.HasPrefix(target, "//") || strings.ContainsAny(target, "\\#") {
+		return false
+	}
+	for _, r := range target {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return false
+		}
+	}
+	u, err := url.ParseRequestURI(target)
+	if err != nil || u.IsAbs() || u.Host != "" || u.Fragment != "" {
+		return false
+	}
+	path, err := url.PathUnescape(u.EscapedPath())
+	if err != nil || !utf8.ValidString(path) || strings.ContainsAny(path, "\\") {
+		return false
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "." || segment == ".." || sensitiveTargetName(segment) {
+			return false
+		}
+	}
+	if containsEncodedTargetEscape(target) {
+		return false
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return false
+	}
+	for key, values := range query {
+		if !utf8.ValidString(key) {
+			return false
+		}
+		for _, value := range values {
+			if !utf8.ValidString(value) {
+				return false
+			}
+		}
+		if sensitiveTargetName(key) {
+			return false
+		}
+	}
+	return true
+}
+
+func containsEncodedTargetEscape(target string) bool {
+	for i := 0; i+2 < len(target); i++ {
+		if target[i] != '%' {
+			continue
+		}
+		high, low := fromHex(target[i+1]), fromHex(target[i+2])
+		if high < 0 || low < 0 {
+			return true
+		}
+		decoded := byte(high<<4 | low)
+		if decoded <= ' ' || decoded == 0x7f || decoded == '%' || decoded == '/' || decoded == '\\' {
+			return true
+		}
+		i += 2
+	}
+	return false
+}
+
+func fromHex(c byte) int {
+	switch {
+	case '0' <= c && c <= '9':
+		return int(c - '0')
+	case 'a' <= c && c <= 'f':
+		return int(c-'a') + 10
+	case 'A' <= c && c <= 'F':
+		return int(c-'A') + 10
+	default:
+		return -1
+	}
+}
+
+func sensitiveTargetName(name string) bool {
+	name = norm.NFKC.String(name)
+	var normalized strings.Builder
+	var previous rune
+	for i, r := range name {
+		if i > 0 && (unicode.IsLower(previous) || unicode.IsDigit(previous)) && unicode.IsUpper(r) {
+			normalized.WriteByte(' ')
+		}
+		normalized.WriteRune(unicode.ToLower(r))
+		previous = r
+	}
+	parts := strings.FieldsFunc(normalized.String(), func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	})
+	for _, part := range parts {
+		switch part {
+		case "auth", "authorization", "credential", "credentials", "jwt", "key", "pass", "password", "pwd", "secret", "session", "sig", "signature", "ticket", "token":
+			return true
+		}
+	}
+	compact := strings.Join(parts, "")
+	switch compact {
+	case "apikey", "accesskey", "authkey", "xapikey",
+		"accessticket", "authticket", "streamticket", "sessionid",
+		"jwttoken", "sessiontoken":
+		return true
+	default:
+		return false
+	}
 }
 
 func invalidLiveOrigin(reason string) error {

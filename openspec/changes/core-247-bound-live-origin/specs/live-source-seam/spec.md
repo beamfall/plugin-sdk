@@ -30,6 +30,8 @@ same limits, reserved-name refusal and secret redaction for either route.
 Bound-origin SDK fields SHALL be pure data and SHALL NOT grant a plugin control of DNS, scheme,
 authority, IP address, port, interface, redirect or proxy behavior. A host that does not implement
 bound-peer opening SHALL refuse the bound route without falling back to discovery or a provider URL.
+The host-owned binding SHALL also constrain the HTTP method, path shape and permitted query keys;
+a stream binding SHALL NOT authorize device-management or unrelated service routes on the peer.
 
 #### Scenario: Host lacks the bound-peer capability
 
@@ -41,7 +43,7 @@ bound-peer opening SHALL refuse the bound route without falling back to discover
 A bound `RequestTarget` SHALL be an origin-form HTTP request target of at most 2048 bytes beginning
 with one `/`. It SHALL contain no scheme, authority, user information, fragment, backslash, raw or
 percent-encoded control, encoded path separator, encoded dot segment or credential-like query key.
-The SDK SHALL reject malformed percent encoding and invalid UTF-8.
+The SDK SHALL reject malformed or nested percent encoding and invalid UTF-8.
 
 #### Scenario: Network-path and absolute targets
 
@@ -54,10 +56,30 @@ The SDK SHALL reject malformed percent encoding and invalid UTF-8.
   key such as `access_token`, `client_secret` or `x-api-key`
 - **THEN** validation refuses it without including the target in the error
 
+### Requirement: Bound request targets reject recognized credential carriers
+
+Recognized credential-carrier path segments and query keys SHALL include ticket, session, JWT,
+signature, password, secret, token, credential, authorization and API-key families. This syntax
+check SHALL NOT claim to prove an arbitrary value is non-secret; Core's enrolled target policy
+remains authoritative.
+
+#### Scenario: Ticket carried in a path or query
+
+- **WHEN** a request target contains `/ticket/<value>` or a `ticket=<value>` query parameter
+- **THEN** validation refuses it without including the target or value in the error
+
+#### Scenario: Benign word fragment
+
+- **WHEN** a path or query key contains only a larger benign word such as `tickets`, `sessionize`,
+  `signal`, `monkey` or `tokenizer`
+- **THEN** the credential-carrier check does not reject that name
+
 ### Requirement: Peer binding identifiers are opaque bounded references
 
 A `PeerBindingID` SHALL be a bounded opaque ASCII token suitable only as a reference to a
-host-owned enrollment. Possession of the identifier SHALL NOT itself authorize an open.
+host-owned enrollment. SDK validation SHALL prove only its shape. Core SHALL issue unguessable IDs
+and require that each ID is resolvable and current in the calling server, plugin, Library and device
+scope. Possession of the identifier SHALL NOT itself authorize an open.
 
 #### Scenario: Malformed binding identifier
 
