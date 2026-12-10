@@ -56,12 +56,25 @@ The SDK SHALL reject malformed or nested percent encoding and invalid UTF-8.
   key such as `access_token`, `client_secret` or `x-api-key`
 - **THEN** validation refuses it without including the target in the error
 
+### Requirement: Bound request targets are in wire form
+
+A bound `RequestTarget` SHALL be printable ASCII, with every other byte percent-encoded, and
+identical to the request target the host sends, so the byte limit bounds the bytes on the wire. A
+percent-decoded path, query key or query value SHALL NOT contain a control character.
+
+#### Scenario: Target not in wire form
+
+- **WHEN** a request target carries literal non-ASCII text, or a percent-encoded control such as
+  `%C2%85`
+- **THEN** validation refuses it
+
 ### Requirement: Bound request targets reject recognized credential carriers
 
 Recognized credential-carrier path segments and query keys SHALL include ticket, session, JWT,
 signature, password, secret, token, credential, authorization and API-key families. This syntax
 check SHALL NOT claim to prove an arbitrary value is non-secret; Core's enrolled target policy
-remains authoritative.
+remains authoritative. Compound names SHALL match regardless of case or separators, so
+`accessToken`, `access_token`, `accesstoken` and `ACCESSTOKEN` are all refused.
 
 #### Scenario: Ticket carried in a path or query
 

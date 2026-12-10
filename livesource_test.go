@@ -10,11 +10,13 @@ import (
 	"go/parser"
 	"go/token"
 	"log/slog"
+	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 )
 
 // fakeLiveProvider proves a plugin type can satisfy the seam.
@@ -239,6 +241,14 @@ func TestLiveOriginValidate(t *testing.T) {
 		{"path ticket carrier", LiveOrigin{PeerBindingID: binding, RequestTarget: "/stream/ticket/" + secret}, false},
 		{"path session carrier", LiveOrigin{PeerBindingID: binding, RequestTarget: "/stream/session/" + secret}, false},
 		{"benign query fragment", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?monkey=one&tokenizer=two"}, true},
+		{"query compact access token", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?accesstoken=" + secret}, false},
+		{"query upper access token", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?ACCESSTOKEN=" + secret}, false},
+		{"query client secret", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?clientsecret=" + secret}, false},
+		{"encoded C1 control in path", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/%C2%85v7.1"}, false},
+		{"encoded C1 control in query value", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/v7.1?q=%C2%85"}, false},
+		{"literal non-ASCII path", LiveOrigin{PeerBindingID: binding, RequestTarget: "/" + strings.Repeat("\u00e9", 700)}, false},
+		{"literal character Go would re-escape", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/{v7.1}"}, false},
+		{"percent-encoded non-ASCII path", LiveOrigin{PeerBindingID: binding, RequestTarget: "/auto/%C3%A9"}, true},
 		{"benign expanded fragments", LiveOrigin{PeerBindingID: binding, RequestTarget: "/tickets/sessionize?jwidth=one&signal=two&pwdless=three"}, true},
 		{"relative", LiveOrigin{URL: "/feed/" + secret}, false},
 		{"rtsp", LiveOrigin{URL: "rtsp://origin.example/" + secret}, false},
@@ -367,13 +377,41 @@ func FuzzValidLiveRequestTarget(f *testing.F) {
 		"/bad/%zz",
 		"/bad/\x00",
 		"/bad/\xff",
+		"/auto/%C2%85",
+		"/\u00e9",
 	} {
 		f.Add(seed)
 	}
 	f.Fuzz(func(t *testing.T, target string) {
-		first := ValidLiveRequestTarget(target)
-		if second := ValidLiveRequestTarget(target); second != first {
-			t.Fatalf("ValidLiveRequestTarget(%q) changed from %v to %v", target, first, second)
+		if !ValidLiveRequestTarget(target) {
+			return
+		}
+		// Independent invariants every accepted target must hold.
+		if len(target) > MaxLiveRequestTargetBytes {
+			t.Fatalf("accepted %d-byte target over the limit", len(target))
+		}
+		for i := range len(target) {
+			if target[i] <= ' ' || target[i] >= 0x7f {
+				t.Fatalf("accepted target %q carries a non-wire byte", target)
+			}
+		}
+		u, err := url.ParseRequestURI(target)
+		if err != nil || u.RequestURI() != target {
+			t.Fatalf("accepted target %q is not sent as written", target)
+		}
+		path, err := url.PathUnescape(u.EscapedPath())
+		if err != nil {
+			t.Fatalf("accepted target %q has an undecodable path", target)
+		}
+		for _, segment := range strings.Split(path, "/") {
+			if segment == "." || segment == ".." {
+				t.Fatalf("accepted target %q carries a dot segment", target)
+			}
+		}
+		for _, r := range path {
+			if unicode.IsControl(r) {
+				t.Fatalf("accepted target %q decodes to a control character", target)
+			}
 		}
 	})
 }

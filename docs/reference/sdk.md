@@ -867,7 +867,7 @@ ValidHintKey reports whether key contains between 1 and 32 ASCII lowercase lette
 func ValidLiveRequestTarget(target string) bool
 ```
 
-ValidLiveRequestTarget reports whether target is a bounded origin-form HTTP request target that cannot choose network authority and does not use a recognized credential-carrier name. Syntax cannot prove that an arbitrary value is not secret; Core must also enforce the binding's target policy.
+ValidLiveRequestTarget reports whether target is a bounded origin-form HTTP request target that cannot choose network authority and does not use a recognized credential-carrier name. The target must be in wire form: printable ASCII, with anything else percent-encoded, exactly as the host will send it, so MaxLiveRequestTargetBytes bounds the bytes on the wire. Syntax cannot prove that an arbitrary value is not secret; Core must also enforce the binding's target policy.
 
 ## func ValidLiveSourceKey
 

@@ -439,24 +439,29 @@ func ValidPeerBindingID(id string) bool {
 
 // ValidLiveRequestTarget reports whether target is a bounded origin-form HTTP
 // request target that cannot choose network authority and does not use a
-// recognized credential-carrier name. Syntax cannot prove that an arbitrary
+// recognized credential-carrier name. The target must be in wire form:
+// printable ASCII, with anything else percent-encoded, exactly as the host
+// will send it, so MaxLiveRequestTargetBytes bounds the bytes on the wire.
+// Syntax cannot prove that an arbitrary
 // value is not secret; Core must also enforce the binding's target policy.
 func ValidLiveRequestTarget(target string) bool {
 	if target == "" || len(target) > MaxLiveRequestTargetBytes || !utf8.ValidString(target) ||
 		target[0] != '/' || strings.HasPrefix(target, "//") || strings.ContainsAny(target, "\\#") {
 		return false
 	}
-	for _, r := range target {
-		if unicode.IsControl(r) || unicode.IsSpace(r) {
+	// The target must already be in wire form: printable ASCII only, so the
+	// byte limit is the limit on what the host sends.
+	for i := range len(target) {
+		if target[i] <= ' ' || target[i] >= 0x7f {
 			return false
 		}
 	}
 	u, err := url.ParseRequestURI(target)
-	if err != nil || u.IsAbs() || u.Host != "" || u.Fragment != "" {
+	if err != nil || u.IsAbs() || u.Host != "" || u.Fragment != "" || u.RequestURI() != target {
 		return false
 	}
 	path, err := url.PathUnescape(u.EscapedPath())
-	if err != nil || !utf8.ValidString(path) || strings.ContainsAny(path, "\\") {
+	if err != nil || !validDecodedTargetComponent(path) || strings.ContainsAny(path, "\\") {
 		return false
 	}
 	for _, segment := range strings.Split(path, "/") {
@@ -472,15 +477,30 @@ func ValidLiveRequestTarget(target string) bool {
 		return false
 	}
 	for key, values := range query {
-		if !utf8.ValidString(key) {
+		if !validDecodedTargetComponent(key) {
 			return false
 		}
 		for _, value := range values {
-			if !utf8.ValidString(value) {
+			if !validDecodedTargetComponent(value) {
 				return false
 			}
 		}
 		if sensitiveTargetName(key) {
+			return false
+		}
+	}
+	return true
+}
+
+// validDecodedTargetComponent reports whether a percent-decoded path, query
+// key or query value is valid UTF-8 with no control character, so an encoded
+// control such as %C2%85 is refused exactly like a literal one.
+func validDecodedTargetComponent(s string) bool {
+	if !utf8.ValidString(s) {
+		return false
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
 			return false
 		}
 	}
@@ -538,15 +558,21 @@ func sensitiveTargetName(name string) bool {
 			return true
 		}
 	}
+	// Compound names are matched on their compact form too, so the result
+	// does not depend on capitalization or separators: accessToken,
+	// access_token, accesstoken and ACCESSTOKEN all match. Only credential
+	// suffixes count, so benign names such as tokenizer still pass.
 	compact := strings.Join(parts, "")
 	switch compact {
-	case "apikey", "accesskey", "authkey", "xapikey",
-		"accessticket", "authticket", "streamticket", "sessionid",
-		"jwttoken", "sessiontoken":
+	case "apikey", "accesskey", "authkey", "xapikey", "secretkey", "privatekey", "sessionkey", "sessionid":
 		return true
-	default:
-		return false
 	}
+	for _, suffix := range []string{"token", "tokens", "secret", "password", "passwd", "signature", "ticket", "credential", "credentials", "jwt"} {
+		if strings.HasSuffix(compact, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 func invalidLiveOrigin(reason string) error {
