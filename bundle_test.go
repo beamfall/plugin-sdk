@@ -9,9 +9,44 @@ import (
 	"testing"
 )
 
-func validateReleaseVersion(version, candidateTag, buildTag string, tagExists func(string) bool) error {
+// releaseTagMatches reports whether tag may be built from SDK Version. The
+// exact tag always matches. A module patch release keeps const Version at its
+// major.minor line (CHANGELOG: "Module patch"), so a tag with the same
+// major.minor and a CHANGELOG entry marked as a module patch matches too.
+func releaseTagMatches(version, tag string, isModulePatch func(string) bool) bool {
+	if tag == "v"+version {
+		return true
+	}
+	vMajMin, ok := majorMinor(version)
+	tMajMin, tok := majorMinor(strings.TrimPrefix(tag, "v"))
+	return ok && tok && vMajMin == tMajMin && !strings.Contains(version, "+") &&
+		strings.HasPrefix(tag, "v") && isModulePatch(tag)
+}
+
+func majorMinor(v string) (string, bool) {
+	parts := strings.Split(v, ".")
+	if len(parts) < 3 {
+		return "", false
+	}
+	return parts[0] + "." + parts[1], true
+}
+
+// changelogModulePatch reports whether CHANGELOG.md's "## <tag>" section says
+// the release is a module patch.
+func changelogModulePatch(changelog string) func(string) bool {
+	return func(tag string) bool {
+		_, rest, found := strings.Cut(changelog, "\n## "+tag+"\n")
+		if !found {
+			return false
+		}
+		section, _, _ := strings.Cut(rest, "\n## ")
+		return strings.Contains(section, "Module patch")
+	}
+}
+
+func validateReleaseVersion(version, candidateTag, buildTag string, tagExists func(string) bool, isModulePatch func(string) bool) error {
 	wantTag := "v" + version
-	if buildTag != "" && buildTag != wantTag {
+	if buildTag != "" && !releaseTagMatches(version, buildTag, isModulePatch) {
 		return fmt.Errorf("tagged build %q embeds SDK Version %q; want tag %q", buildTag, version, wantTag)
 	}
 	if candidateTag == "" {
@@ -20,7 +55,7 @@ func validateReleaseVersion(version, candidateTag, buildTag string, tagExists fu
 	if buildTag != "" {
 		return fmt.Errorf("candidate mode cannot be combined with tagged-build mode")
 	}
-	if candidateTag != wantTag {
+	if !releaseTagMatches(version, candidateTag, isModulePatch) {
 		return fmt.Errorf("candidate tag %q does not match SDK Version %q; want %q", candidateTag, version, wantTag)
 	}
 	if tagExists(candidateTag) {
@@ -28,6 +63,8 @@ func validateReleaseVersion(version, candidateTag, buildTag string, tagExists fu
 	}
 	return nil
 }
+
+const testChangelog = "# Changelog\n\n## v0.7.5\n\n- Module patch: stays.\n\n## v0.7.9\n\n- Adds an exported API.\n\n## v0.8.5\n\n- Module patch.\n"
 
 func TestReleaseVersionInvariant(t *testing.T) {
 	tests := []struct {
@@ -38,6 +75,11 @@ func TestReleaseVersionInvariant(t *testing.T) {
 		usedTags     map[string]bool
 		wantErr      bool
 	}{
+		{name: "module patch tag keeps Version", version: "0.7.1", buildTag: "v0.7.5"},
+		{name: "wrong minor fails", version: "0.7.1", buildTag: "v0.8.5", wantErr: true},
+		{name: "wrong major fails", version: "0.7.1", buildTag: "v1.7.5", wantErr: true},
+		{name: "same line but not a module patch fails", version: "0.7.1", buildTag: "v0.7.9", wantErr: true},
+		{name: "development identity rejects patch tag", version: "0.7.1+dev.x", buildTag: "v0.7.5", wantErr: true},
 		{name: "historical v0.1.10 mismatch", version: "0.1.7", buildTag: "v0.1.10", wantErr: true},
 		{name: "historical v0.1.11 mismatch", version: "0.1.7", buildTag: "v0.1.11", wantErr: true},
 		{name: "historical v0.3.0 mismatch", version: "0.2.0+dev.audit0728.nc-sdk-compatibility-1", buildTag: "v0.3.0", wantErr: true},
@@ -51,7 +93,7 @@ func TestReleaseVersionInvariant(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tagExists := func(tag string) bool { return tt.usedTags[tag] }
-			err := validateReleaseVersion(tt.version, tt.candidateTag, tt.buildTag, tagExists)
+			err := validateReleaseVersion(tt.version, tt.candidateTag, tt.buildTag, tagExists, changelogModulePatch(testChangelog))
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("validateReleaseVersion(%q, %q, %q) error = %v, wantErr %v", tt.version, tt.candidateTag, tt.buildTag, err, tt.wantErr)
 			}
@@ -75,7 +117,11 @@ func TestReleaseVersionContext(t *testing.T) {
 		}
 		return strings.TrimSpace(string(out)) != ""
 	}
-	if err := validateReleaseVersion(Version, candidateTag, buildTag, tagExists); err != nil {
+	changelog, err := os.ReadFile("CHANGELOG.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := validateReleaseVersion(Version, candidateTag, buildTag, tagExists, changelogModulePatch(string(changelog))); err != nil {
 		t.Fatal(err)
 	}
 }
