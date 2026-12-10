@@ -157,8 +157,8 @@ type LibrarySetupField struct {
 	MaxLength int `json:",omitempty"`
 	// MaxItems caps a list field; 0 means MaxLibrarySetupListItems.
 	MaxItems int `json:",omitempty"`
-	// Search names one of the plugin's Importers whose search the host
-	// offers beside a url-list.
+	// Search names one of the plugin's Importers, or one of its Scrapers
+	// with a SearchTemplate, whose search the host offers beside a url-list.
 	Search string `json:",omitempty"`
 	// Secret marks text, url and url-list values as secret: write-only in
 	// the host's per-Library secret store. secret and header-list fields are
@@ -635,9 +635,14 @@ func validateLibraryTypes(bundle Bundle) error {
 	if len(bundle.LibraryTypes) > MaxLibraryTypes {
 		return fmt.Errorf("plugin %s: declares %d library types, at most %d", bundle.ID, len(bundle.LibraryTypes), MaxLibraryTypes)
 	}
-	importers := map[string]bool{}
+	searchable := map[string]bool{}
 	for _, importer := range bundle.Importers {
-		importers[importer.ID] = true
+		searchable[importer.ID] = true
+	}
+	for _, scraper := range bundle.Scrapers {
+		if scraper.SearchTemplate != "" {
+			searchable[scraper.ID] = true
+		}
 	}
 	seen := map[string]bool{}
 	for _, spec := range bundle.LibraryTypes {
@@ -685,14 +690,14 @@ func validateLibraryTypes(bundle Bundle) error {
 		if spec.FamilyScope != "" && !bundle.FamilyScopeValid(spec.FamilyScope) {
 			return fmt.Errorf("%s: family scope %q is not declared in FamilyScopes", where, spec.FamilyScope)
 		}
-		if err := validateLibrarySetupSpec(spec.Setup, importers); err != nil {
+		if err := validateLibrarySetupSpec(spec.Setup, searchable); err != nil {
 			return fmt.Errorf("%s: setup: %w", where, err)
 		}
 	}
 	return nil
 }
 
-func validateLibrarySetupSpec(setup LibrarySetupSpec, importers map[string]bool) error {
+func validateLibrarySetupSpec(setup LibrarySetupSpec, searchable map[string]bool) error {
 	if !slices.Contains(librarySetupKinds, setup.Kind) {
 		return fmt.Errorf("kind %q is not in {%s}", setup.Kind, strings.Join(librarySetupKinds, ", "))
 	}
@@ -726,7 +731,7 @@ func validateLibrarySetupSpec(setup LibrarySetupSpec, importers map[string]bool)
 		if _, dup := declared[field.Name]; dup {
 			return fmt.Errorf("duplicate field %q", field.Name)
 		}
-		if err := validateLibrarySetupField(field, declared, importers); err != nil {
+		if err := validateLibrarySetupField(field, declared, searchable); err != nil {
 			return fmt.Errorf("field %q: %w", field.Name, err)
 		}
 		declared[field.Name] = field
@@ -734,7 +739,7 @@ func validateLibrarySetupSpec(setup LibrarySetupSpec, importers map[string]bool)
 	return nil
 }
 
-func validateLibrarySetupField(field LibrarySetupField, earlier map[string]LibrarySetupField, importers map[string]bool) error {
+func validateLibrarySetupField(field LibrarySetupField, earlier map[string]LibrarySetupField, searchable map[string]bool) error {
 	if !bundleSlugPattern.MatchString(field.Name) {
 		return fmt.Errorf("name must be a lowercase slug")
 	}
@@ -772,8 +777,8 @@ func validateLibrarySetupField(field LibrarySetupField, earlier map[string]Libra
 		return fmt.Errorf("maxItems is only valid on a list")
 	case field.Search != "" && field.Type != SetupFieldURLList:
 		return fmt.Errorf("search is only valid on a url-list")
-	case field.Search != "" && !importers[field.Search]:
-		return fmt.Errorf("search names undeclared importer %q", field.Search)
+	case field.Search != "" && !searchable[field.Search]:
+		return fmt.Errorf("search names undeclared importer or search scraper %q", field.Search)
 	case field.Default != "" && (field.IsSecret() || field.IsList()):
 		return fmt.Errorf("a secret or list field cannot carry a default")
 	}

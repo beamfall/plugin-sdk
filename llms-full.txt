@@ -4421,8 +4421,8 @@ type LibrarySetupField struct {
 	MaxLength int `json:",omitempty"`
 	// MaxItems caps a list field; 0 means MaxLibrarySetupListItems.
 	MaxItems int `json:",omitempty"`
-	// Search names one of the plugin's Importers whose search the host
-	// offers beside a url-list.
+	// Search names one of the plugin's Importers, or one of its Scrapers
+	// with a SearchTemplate, whose search the host offers beside a url-list.
 	Search string `json:",omitempty"`
 	// Secret marks text, url and url-list values as secret: write-only in
 	// the host's per-Library secret store. secret and header-list fields are

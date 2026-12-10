@@ -144,6 +144,62 @@ func TestValidateBundleRefusesBadLibraryTypes(t *testing.T) {
 	}
 }
 
+func TestValidateBundleLibrarySetupSearch(t *testing.T) {
+	cases := []struct {
+		name    string
+		search  string
+		wantErr string
+	}{
+		{name: "scraper with SearchTemplate", search: "directory"},
+		{name: "importer", search: "opml"},
+		{name: "scraper with only LookupTemplate", search: "lookup-only", wantErr: `search names undeclared importer or search scraper "lookup-only"`},
+		{name: "unknown id", search: "nope", wantErr: `search names undeclared importer or search scraper "nope"`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			b := validBundle()
+			b.Importers = []ImporterSpec{{
+				ID:          "opml",
+				DisplayName: L("OPML"),
+				Categories:  []string{"subscriptions"},
+				Input:       "export-file",
+				Conflict:    "additive",
+			}}
+			b.Scrapers = []ScraperSpec{
+				{
+					ID:             "directory",
+					Kind:           "http-json",
+					Endpoint:       "https://example.test",
+					SearchTemplate: "/search?q={query}",
+					CandidatesPath: "results",
+					FieldMap:       map[string]string{"title": "name"},
+				},
+				{
+					ID:             "lookup-only",
+					Kind:           "http-json",
+					Endpoint:       "https://example.test",
+					LookupTemplate: "/lookup/{id}",
+					FieldMap:       map[string]string{"title": "name"},
+				},
+			}
+			lt := feedType()
+			lt.Setup.Fields[0].Search = tc.search
+			b.LibraryTypes = []LibraryTypeSpec{lt}
+
+			err := ValidateBundle(b)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("ValidateBundle: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("ValidateBundle err = %v, want substring %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
 func TestEffectiveLibraryTypesSynthesisesFolderType(t *testing.T) {
 	b := validBundle()
 	b.LibraryTypes = nil
