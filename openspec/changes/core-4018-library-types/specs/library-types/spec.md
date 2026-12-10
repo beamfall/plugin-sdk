@@ -44,12 +44,18 @@ url-list naming a declared importer. Secret fields SHALL carry no default.
 ### Requirement: Field visibility depends on an earlier choice
 
 A field's visibility condition SHALL name an earlier select or toggle field and a value that field
-accepts. Input for a field whose condition does not hold SHALL be refused.
+accepts. Visibility SHALL be resolved in declaration order, so a field whose controller is hidden
+is hidden too. Any submitted input for a hidden field, even an empty one, SHALL be refused.
 
 #### Scenario: Condition names a later field
 
 - **WHEN** a field's visibility condition names a field declared after it
 - **THEN** bundle validation fails
+
+#### Scenario: Controller hidden by its own condition
+
+- **WHEN** toggle B depends on hidden toggle A and required field C depends on B's default
+- **THEN** omitting B and C is accepted
 
 ### Requirement: Plugins without declarations get a folder type
 
@@ -65,14 +71,34 @@ least one folder.
 ### Requirement: Setup input is validated without echoing values
 
 `ValidateLibrarySetupInput` SHALL check folder bounds, unknown, duplicate and hidden fields,
-required fields, value shapes, http or https URLs, patterns, lengths, item counts, header names and
-option membership, and SHALL return refusals keyed by field, item index and code. Neither the
-refusals nor `LibrarySetupInput`'s `fmt`, `GoString` or `slog` output SHALL contain a value.
+required fields, value shapes, http or https URLs with a hostname, patterns, lengths, item counts,
+header names and values, and option membership. It SHALL return refusals keyed by field, item
+index and a closed code, with no free text and never a value.
 
 #### Scenario: Secret in a refused URL
 
 - **WHEN** a secret playlist URL with a non-http scheme is refused
 - **THEN** the error names the field and `invalid-url` and does not contain the URL
+
+### Requirement: Unknown field names are not echoed
+
+An undeclared field SHALL be refused as `unknown` by its position in the input, never by its
+submitted name, which may be a misplaced secret.
+
+#### Scenario: Secret submitted under an unknown name
+
+- **WHEN** a value is submitted under a name the spec does not declare
+- **THEN** the refusal reads `unknown[i]: unknown-field` and does not contain that name
+
+### Requirement: Setup input redacts itself
+
+The `fmt`, `GoString`, `slog` and JSON output of `LibrarySetupInput`, `LibrarySetupValue` and
+`LibrarySetupHeader` SHALL contain no value and no submitted field name.
+
+#### Scenario: Input nested in a logged request
+
+- **WHEN** a struct holding the input is logged through a JSON slog handler
+- **THEN** the log line contains no value
 
 ### Requirement: Optional setup hooks
 

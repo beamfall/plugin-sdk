@@ -12,8 +12,11 @@
 - Adds `EffectiveLibraryTypes` and `LibraryTypeByID`: a plugin that declares
   none gets one synthesised folder type with id `library`.
 - Adds `ValidateLibrarySetupInput`, whose `*LibrarySetupError` refusals name a
-  field, item index and code and never a value; `LibrarySetupInput` redacts
-  itself under `fmt` and `slog`, and `NonSecret` drops secret field values.
+  declared field (or `unknown` by position), item index and closed code, with
+  no free text and never a value. `LibrarySetupInput`, `LibrarySetupValue` and
+  `LibrarySetupHeader` redact themselves under `fmt`, `slog` and JSON, and
+  `NonSecret` drops secret field values. Visibility conditions resolve in
+  declaration order.
 - Adds the optional hooks `LibrarySetupValidator` and `LibrarySetupApplier`.
 
 ## v0.7.3

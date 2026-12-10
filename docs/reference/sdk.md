@@ -290,6 +290,12 @@ const SetupFieldFolders = "folders"
 SetupFieldFolders is the refusal field name for the folder field.
 
 ```go
+const SetupFieldUnknown = "unknown"
+```
+
+SetupFieldUnknown is the refusal field name for a submitted value whose name the spec does not declare. The submitted name is never echoed, since it may be a misplaced secret; Index is the value's position in LibrarySetupInput.Values.
+
+```go
 const Version = "0.7.1"
 ```
 
@@ -2427,7 +2433,45 @@ type LibrarySetupHeader struct {
 }
 ```
 
-LibrarySetupHeader is one header-list entry. Value is secret.
+LibrarySetupHeader is one header-list entry. Value is secret: String, GoString, Format, LogValue and MarshalJSON print the name only.
+
+### func (LibrarySetupHeader) Format
+
+```go
+func (h LibrarySetupHeader) Format(f fmt.State, _ rune)
+```
+
+Format redacts like String for every verb.
+
+### func (LibrarySetupHeader) GoString
+
+```go
+func (h LibrarySetupHeader) GoString() string
+```
+
+GoString redacts like String.
+
+### func (LibrarySetupHeader) LogValue
+
+```go
+func (h LibrarySetupHeader) LogValue() slog.Value
+```
+
+LogValue redacts like String.
+
+### func (LibrarySetupHeader) MarshalJSON
+
+```go
+func (h LibrarySetupHeader) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON encodes h with its value redacted.
+
+### func (LibrarySetupHeader) String
+
+```go
+func (h LibrarySetupHeader) String() string
+```
 
 ## type LibrarySetupInput
 
@@ -2438,7 +2482,15 @@ type LibrarySetupInput struct {
 }
 ```
 
-LibrarySetupInput is the owner's whole setup input. It may carry secrets: String, GoString and LogValue print field names and counts only.
+LibrarySetupInput is the owner's whole setup input. It may carry secrets and its field names are unvalidated: String, GoString, Format, LogValue and MarshalJSON print counts only.
+
+### func (LibrarySetupInput) Format
+
+```go
+func (in LibrarySetupInput) Format(f fmt.State, _ rune)
+```
+
+Format redacts like String for every verb.
 
 ### func (LibrarySetupInput) GoString
 
@@ -2455,6 +2507,14 @@ func (in LibrarySetupInput) LogValue() slog.Value
 ```
 
 LogValue redacts like String.
+
+### func (LibrarySetupInput) MarshalJSON
+
+```go
+func (in LibrarySetupInput) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON encodes the redacted String form.
 
 ### func (LibrarySetupInput) NonSecret
 
@@ -2482,14 +2542,13 @@ Value returns the named field's input and whether it was given.
 
 ```go
 type LibrarySetupRefusal struct {
-	Field  string
-	Index  int
-	Code   string
-	Detail LocaleString `json:",omitempty"`
+	Field string
+	Index int
+	Code  string
 }
 ```
 
-LibrarySetupRefusal refuses one field, or one item of a list field when Index is 0 or more (-1 means the field as a whole). Detail is optional plugin copy and must never quote a secret value.
+LibrarySetupRefusal refuses one field, or one item of a list field when Index is 0 or more (-1 means the field as a whole). Field is always a declared field name, SetupFieldFolders or SetupFieldUnknown, and Code one of the SetupRefusal codes: a refusal carries no free text, so a host can forward it and render its own copy without risking a secret.
 
 ## type LibrarySetupResult
 
@@ -2536,13 +2595,51 @@ LibrarySetupValidator is an optional plugin hook, discovered by type assertion, 
 ```go
 type LibrarySetupValue struct {
 	Name    string
-	Value   string               `json:",omitempty"`
-	Values  []string             `json:",omitempty"`
-	Headers []LibrarySetupHeader `json:",omitempty"`
+	Value   string
+	Values  []string
+	Headers []LibrarySetupHeader
 }
 ```
 
-LibrarySetupValue is the owner's input for one field: Value for scalar fields, Values for url-list and text-list, Headers for header-list.
+LibrarySetupValue is the owner's input for one field: Value for scalar fields, Values for url-list and text-list, Headers for header-list. Any of them may be secret, and Name is unvalidated owner input until ValidateLibrarySetupInput passes: String, GoString, Format, LogValue and MarshalJSON print shape counts only.
+
+### func (LibrarySetupValue) Format
+
+```go
+func (v LibrarySetupValue) Format(f fmt.State, _ rune)
+```
+
+Format redacts like String for every verb.
+
+### func (LibrarySetupValue) GoString
+
+```go
+func (v LibrarySetupValue) GoString() string
+```
+
+GoString redacts like String.
+
+### func (LibrarySetupValue) LogValue
+
+```go
+func (v LibrarySetupValue) LogValue() slog.Value
+```
+
+LogValue redacts like String.
+
+### func (LibrarySetupValue) MarshalJSON
+
+```go
+func (v LibrarySetupValue) MarshalJSON() ([]byte, error)
+```
+
+MarshalJSON encodes the redacted String form.
+
+### func (LibrarySetupValue) String
+
+```go
+func (v LibrarySetupValue) String() string
+```
 
 ## type LibraryTypeSpec
 

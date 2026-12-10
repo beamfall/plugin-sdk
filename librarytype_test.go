@@ -1,6 +1,7 @@
 package sdk
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -64,6 +65,16 @@ func TestValidateBundleRefusesBadLibraryTypes(t *testing.T) {
 		},
 		"long description": func(b *Bundle) {
 			b.LibraryTypes[0].Description = L(strings.Repeat("a", MaxLibraryTypeDescriptionRunes+1))
+		},
+		"display name missing locale": func(b *Bundle) {
+			b.LibraryTypes[0].Description = LocaleString{"en": "Shows.", "fr": "Émissions."}
+		},
+		"reserved unknown name": func(b *Bundle) { b.LibraryTypes[0].Setup.Fields[0].Name = SetupFieldUnknown },
+		"oversized option": func(b *Bundle) {
+			b.LibraryTypes[1].Setup.Fields = append(b.LibraryTypes[1].Setup.Fields, LibrarySetupField{
+				Name: "region", Type: SetupFieldSelect, Label: L("Region"), Required: true,
+				Options: []ConfigOption{{Value: strings.Repeat("a", MaxLibrarySetupValueBytes+1), Label: L("A")}},
+			})
 		},
 		"description missing locale": func(b *Bundle) {
 			b.LibraryTypes[0].DisplayName = LocaleString{"en": "Podcasts", "fr": "Podcasts"}
@@ -195,7 +206,12 @@ func TestValidateLibrarySetupInput(t *testing.T) {
 		{"bad feed item", feed, LibrarySetupInput{Folders: []string{"/m"}, Values: []LibrarySetupValue{{Name: "feeds", Values: []string{"ftp://a.example/rss", "https://b.example", "https://b.example"}}}}, "feeds[0]=invalid-url feeds[2]=duplicate"},
 		{"too many feeds", feed, LibrarySetupInput{Folders: []string{"/m"}, Values: []LibrarySetupValue{{Name: "feeds", Values: make([]string, 51)}}}, "feeds[-1]=too-many"},
 		{"scalar to list", feed, LibrarySetupInput{Folders: []string{"/m"}, Values: []LibrarySetupValue{{Name: "feeds", Value: "https://a.example"}}}, "feeds[-1]=shape"},
-		{"unknown field", feed, LibrarySetupInput{Folders: []string{"/m"}, Values: []LibrarySetupValue{{Name: "x", Value: "1"}}}, "x[-1]=unknown-field"},
+		{"unknown field", feed, LibrarySetupInput{Folders: []string{"/m"}, Values: []LibrarySetupValue{{Name: "s3cret", Value: "1"}}}, "unknown[0]=unknown-field"},
+		{"hidden empty submission refused", live, LibrarySetupInput{Values: []LibrarySetupValue{
+			{Name: "playlist", Value: "https://p.example/a.m3u"},
+			{Name: "headers"},
+		}}, "headers[-1]=unknown-field"},
+		{"port-only host", live, LibrarySetupInput{Values: []LibrarySetupValue{{Name: "playlist", Value: "https://:443/a.m3u"}}}, "playlist[-1]=invalid-url"},
 		{"duplicate field", feed, LibrarySetupInput{Folders: []string{"/m"}, Values: []LibrarySetupValue{{Name: "feeds"}, {Name: "feeds"}}}, "feeds[-1]=duplicate"},
 		{"live ok", live, LibrarySetupInput{Values: []LibrarySetupValue{
 			{Name: "playlist", Value: "https://p.example/a.m3u?token=s3cret"},
@@ -212,8 +228,8 @@ func TestValidateLibrarySetupInput(t *testing.T) {
 		{"bad headers", live, LibrarySetupInput{Values: []LibrarySetupValue{
 			{Name: "playlist", Value: "https://p.example/a.m3u"},
 			{Name: "auth", Value: "true"},
-			{Name: "headers", Headers: []LibrarySetupHeader{{Name: "Bad Name", Value: "v"}, {Name: "X-A", Value: "a\r\nb"}, {Name: "x-b", Value: "1"}, {Name: "X-B", Value: "2"}}},
-		}}, "headers[0]=shape headers[1]=shape headers[3]=duplicate"},
+			{Name: "headers", Headers: []LibrarySetupHeader{{Name: "Bad Name", Value: "v"}, {Name: "X-A", Value: "a\r\nb"}, {Name: "x-b", Value: "1"}, {Name: "X-B", Value: "2"}, {Name: "X-C", Value: "a\vb"}}},
+		}}, "headers[0]=shape headers[1]=shape headers[3]=duplicate headers[4]=shape"},
 		{"bad toggle", live, LibrarySetupInput{Values: []LibrarySetupValue{{Name: "playlist", Value: "https://p.example"}, {Name: "auth", Value: "yes"}}}, "auth[-1]=shape"},
 	}
 	for _, tc := range cases {
@@ -251,12 +267,28 @@ func TestLibrarySetupSecretsNeverPrinted(t *testing.T) {
 	}}
 	var logged strings.Builder
 	slog.New(slog.NewTextHandler(&logged, nil)).Info("setup", "input", input)
-	for _, out := range []string{input.String(), fmt.Sprintf("%v %+v %#v %s", input, input, input, input), logged.String()} {
+	var jsonLogged strings.Builder
+	slog.New(slog.NewJSONHandler(&jsonLogged, nil)).Info("setup", "request", struct{ Input LibrarySetupInput }{input})
+	value, _ := input.Value("playlist")
+	header := input.Values[1].Headers[0]
+	encoded, err := json.Marshal(struct {
+		Input  LibrarySetupInput
+		Value  LibrarySetupValue
+		Header LibrarySetupHeader
+	}{input, value, header})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{
+		input.String(), fmt.Sprintf("%v %+v %#v %s", input, input, input, input),
+		fmt.Sprintf("%v %+v %#v", value, value, value), fmt.Sprintf("%v %+v %#v", header, header, header),
+		logged.String(), jsonLogged.String(), string(encoded),
+	} {
 		if strings.Contains(out, secret) {
 			t.Fatalf("secret printed: %s", out)
 		}
 	}
-	err := ValidateLibrarySetupInput(providerType().Setup, LibrarySetupInput{Values: []LibrarySetupValue{{Name: "playlist", Value: "ftp://" + secret}}})
+	err = ValidateLibrarySetupInput(providerType().Setup, LibrarySetupInput{Values: []LibrarySetupValue{{Name: "playlist", Value: "ftp://" + secret}, {Name: secret, Value: "x"}}})
 	if err == nil || strings.Contains(err.Error(), secret) {
 		t.Fatalf("refusal error leaks or is nil: %v", err)
 	}
@@ -295,5 +327,28 @@ func TestLibrarySetupVocabularies(t *testing.T) {
 	err := &LibrarySetupError{Refusals: []LibrarySetupRefusal{{Field: "a", Index: -1, Code: "required"}, {Field: "b", Index: 2, Code: "shape"}}}
 	if got := err.Error(); got != "sdk: library setup refused: a: required, b[2]: shape" {
 		t.Fatalf("Error() = %s", got)
+	}
+}
+
+func TestValidateLibrarySetupInputNestedVisibility(t *testing.T) {
+	spec := LibrarySetupSpec{Kind: LibrarySetupProvider, Fields: []LibrarySetupField{
+		{Name: "a", Type: SetupFieldToggle, Label: L("A"), Default: "false"},
+		{Name: "b", Type: SetupFieldToggle, Label: L("B"), Default: "true", VisibleWhen: &ConfigCondition{Field: "a", Equals: "true"}},
+		{Name: "c", Type: SetupFieldText, Label: L("C"), Required: true, VisibleWhen: &ConfigCondition{Field: "b", Equals: "true"}},
+	}}
+	if err := ValidateLibrarySetupInput(spec, LibrarySetupInput{}); err != nil {
+		t.Fatalf("hidden chain refused: %v", err)
+	}
+	got := strings.Join(refusalCodes(t, ValidateLibrarySetupInput(spec, LibrarySetupInput{Values: []LibrarySetupValue{{Name: "a", Value: "true"}}})), " ")
+	if want := "c[-1]=required"; got != want {
+		t.Fatalf("refusals = %q, want %q", got, want)
+	}
+}
+
+func TestValidateLibrarySetupInputBadPatternFailsClosed(t *testing.T) {
+	spec := LibrarySetupSpec{Kind: LibrarySetupProvider, Fields: []LibrarySetupField{{Name: "code", Type: SetupFieldText, Label: L("Code"), Pattern: "("}}}
+	got := strings.Join(refusalCodes(t, ValidateLibrarySetupInput(spec, LibrarySetupInput{Values: []LibrarySetupValue{{Name: "code", Value: "1"}}})), " ")
+	if want := "code[-1]=pattern"; got != want {
+		t.Fatalf("refusals = %q, want %q", got, want)
 	}
 }

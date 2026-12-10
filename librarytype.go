@@ -2,6 +2,7 @@ package sdk
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -180,23 +181,62 @@ func (f LibrarySetupField) IsList() bool {
 	return f.Type == SetupFieldURLList || f.Type == SetupFieldTextList || f.Type == SetupFieldHeaderList
 }
 
-// LibrarySetupHeader is one header-list entry. Value is secret.
+// LibrarySetupHeader is one header-list entry. Value is secret: String,
+// GoString, Format, LogValue and MarshalJSON print the name only.
 type LibrarySetupHeader struct {
 	Name  string
 	Value string
 }
 
-// LibrarySetupValue is the owner's input for one field: Value for scalar
-// fields, Values for url-list and text-list, Headers for header-list.
-type LibrarySetupValue struct {
-	Name    string
-	Value   string               `json:",omitempty"`
-	Values  []string             `json:",omitempty"`
-	Headers []LibrarySetupHeader `json:",omitempty"`
+func (h LibrarySetupHeader) String() string { return "LibrarySetupHeader{" + h.Name + ": [redacted]}" }
+
+// GoString redacts like String.
+func (h LibrarySetupHeader) GoString() string { return h.String() }
+
+// Format redacts like String for every verb.
+func (h LibrarySetupHeader) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(h.String())) }
+
+// LogValue redacts like String.
+func (h LibrarySetupHeader) LogValue() slog.Value { return slog.StringValue(h.String()) }
+
+// MarshalJSON encodes h with its value redacted.
+func (h LibrarySetupHeader) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct{ Name, Value string }{h.Name, redactedSetupValue})
 }
 
-// LibrarySetupInput is the owner's whole setup input. It may carry secrets:
-// String, GoString and LogValue print field names and counts only.
+const redactedSetupValue = "[redacted]"
+
+// LibrarySetupValue is the owner's input for one field: Value for scalar
+// fields, Values for url-list and text-list, Headers for header-list. Any of
+// them may be secret, and Name is unvalidated owner input until
+// ValidateLibrarySetupInput passes: String, GoString, Format, LogValue and
+// MarshalJSON print shape counts only.
+type LibrarySetupValue struct {
+	Name    string
+	Value   string
+	Values  []string
+	Headers []LibrarySetupHeader
+}
+
+func (v LibrarySetupValue) String() string {
+	return fmt.Sprintf("LibrarySetupValue{value: %t, values: %d, headers: %d}", v.Value != "", len(v.Values), len(v.Headers))
+}
+
+// GoString redacts like String.
+func (v LibrarySetupValue) GoString() string { return v.String() }
+
+// Format redacts like String for every verb.
+func (v LibrarySetupValue) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(v.String())) }
+
+// LogValue redacts like String.
+func (v LibrarySetupValue) LogValue() slog.Value { return slog.StringValue(v.String()) }
+
+// MarshalJSON encodes the redacted String form.
+func (v LibrarySetupValue) MarshalJSON() ([]byte, error) { return json.Marshal(v.String()) }
+
+// LibrarySetupInput is the owner's whole setup input. It may carry secrets
+// and its field names are unvalidated: String, GoString, Format, LogValue and
+// MarshalJSON print counts only.
 type LibrarySetupInput struct {
 	Folders []string
 	Values  []LibrarySetupValue
@@ -226,18 +266,20 @@ func (in LibrarySetupInput) NonSecret(spec LibrarySetupSpec) LibrarySetupInput {
 }
 
 func (in LibrarySetupInput) String() string {
-	names := make([]string, 0, len(in.Values))
-	for _, value := range in.Values {
-		names = append(names, value.Name)
-	}
-	return fmt.Sprintf("LibrarySetupInput{folders: %d, fields: [%s]}", len(in.Folders), strings.Join(names, " "))
+	return fmt.Sprintf("LibrarySetupInput{folders: %d, fields: %d}", len(in.Folders), len(in.Values))
 }
 
 // GoString redacts like String.
 func (in LibrarySetupInput) GoString() string { return in.String() }
 
+// Format redacts like String for every verb.
+func (in LibrarySetupInput) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(in.String())) }
+
 // LogValue redacts like String.
 func (in LibrarySetupInput) LogValue() slog.Value { return slog.StringValue(in.String()) }
+
+// MarshalJSON encodes the redacted String form.
+func (in LibrarySetupInput) MarshalJSON() ([]byte, error) { return json.Marshal(in.String()) }
 
 func (s LibrarySetupSpec) field(name string) (LibrarySetupField, bool) {
 	for _, field := range s.Fields {
@@ -269,14 +311,21 @@ const (
 // SetupFieldFolders is the refusal field name for the folder field.
 const SetupFieldFolders = "folders"
 
+// SetupFieldUnknown is the refusal field name for a submitted value whose
+// name the spec does not declare. The submitted name is never echoed, since
+// it may be a misplaced secret; Index is the value's position in
+// LibrarySetupInput.Values.
+const SetupFieldUnknown = "unknown"
+
 // LibrarySetupRefusal refuses one field, or one item of a list field when
-// Index is 0 or more (-1 means the field as a whole). Detail is optional
-// plugin copy and must never quote a secret value.
+// Index is 0 or more (-1 means the field as a whole). Field is always a
+// declared field name, SetupFieldFolders or SetupFieldUnknown, and Code one
+// of the SetupRefusal codes: a refusal carries no free text, so a host can
+// forward it and render its own copy without risking a secret.
 type LibrarySetupRefusal struct {
-	Field  string
-	Index  int
-	Code   string
-	Detail LocaleString `json:",omitempty"`
+	Field string
+	Index int
+	Code  string
 }
 
 // LibrarySetupError carries the refusals of an invalid setup input. Its
@@ -389,9 +438,9 @@ func ValidateLibrarySetupInput(spec LibrarySetupSpec, input LibrarySetupInput) e
 	}
 
 	given := map[string]LibrarySetupValue{}
-	for _, value := range input.Values {
+	for i, value := range input.Values {
 		if _, ok := spec.field(value.Name); !ok {
-			refuse(value.Name, -1, SetupRefusalUnknownField)
+			refuse(SetupFieldUnknown, i, SetupRefusalUnknownField)
 			continue
 		}
 		if _, dup := given[value.Name]; dup {
@@ -401,6 +450,10 @@ func ValidateLibrarySetupInput(spec LibrarySetupSpec, input LibrarySetupInput) e
 		given[value.Name] = value
 	}
 
+	// Visibility is resolved in declaration order (a controller is always
+	// declared earlier), so a field whose controller is itself hidden is
+	// hidden too, whatever the controller's default.
+	visible := map[string]bool{}
 	effective := func(name string) string {
 		if value, ok := given[name]; ok {
 			return value.Value
@@ -410,8 +463,10 @@ func ValidateLibrarySetupInput(spec LibrarySetupSpec, input LibrarySetupInput) e
 	}
 	for _, field := range spec.Fields {
 		value, present := given[field.Name]
-		if field.VisibleWhen != nil && effective(field.VisibleWhen.Field) != field.VisibleWhen.Equals {
-			if present && !setupValueEmpty(value) {
+		cond := field.VisibleWhen
+		visible[field.Name] = cond == nil || (visible[cond.Field] && effective(cond.Field) == cond.Equals)
+		if !visible[field.Name] {
+			if present {
 				refuse(field.Name, -1, SetupRefusalUnknownField)
 			}
 			continue
@@ -452,7 +507,12 @@ func validateSetupValue(field LibrarySetupField, value LibrarySetupValue) []Libr
 	}
 	var pattern *regexp.Regexp
 	if field.Pattern != "" {
-		pattern = regexp.MustCompile(field.Pattern) // ValidateBundle compiled it already
+		var err error
+		if pattern, err = regexp.Compile(field.Pattern); err != nil {
+			// ValidateBundle refuses such a spec; a hand-built one fails closed.
+			refuse(-1, SetupRefusalPattern)
+			return refusals
+		}
 	}
 
 	switch field.Type {
@@ -496,7 +556,7 @@ func validateSetupValue(field LibrarySetupField, value LibrarySetupValue) []Libr
 			switch {
 			case header.Name == "" || len(header.Name) > MaxLibrarySetupHeaderNameBytes || !setupHeaderNamePattern.MatchString(header.Name):
 				refuse(i, SetupRefusalShape)
-			case header.Value == "" || strings.ContainsAny(header.Value, "\r\n\x00") || !utf8.ValidString(header.Value):
+			case header.Value == "" || strings.IndexFunc(header.Value, isHeaderValueControl) >= 0 || !utf8.ValidString(header.Value):
 				refuse(i, SetupRefusalShape)
 			case tooLong(header.Value):
 				refuse(i, SetupRefusalTooLong)
@@ -532,7 +592,7 @@ func setupURLValid(raw string) bool {
 		return false
 	}
 	parsed, err := url.Parse(raw)
-	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Hostname() != ""
 }
 
 func validateLibraryTypes(bundle Bundle) error {
@@ -573,6 +633,11 @@ func validateLibraryTypes(bundle Bundle) error {
 		for tag := range spec.DisplayName {
 			if _, ok := spec.Description[tag]; !ok {
 				return fmt.Errorf("%s: description has no %q entry to match the display name", where, tag)
+			}
+		}
+		for tag := range spec.Description {
+			if _, ok := spec.DisplayName[tag]; !ok {
+				return fmt.Errorf("%s: display name has no %q entry to match the description", where, tag)
 			}
 		}
 		if !slices.Contains(LibraryIcons(), spec.Icon) {
@@ -619,7 +684,7 @@ func validateLibrarySetupSpec(setup LibrarySetupSpec, importers map[string]bool)
 	}
 	declared := map[string]LibrarySetupField{}
 	for _, field := range setup.Fields {
-		if field.Name == SetupFieldFolders {
+		if field.Name == SetupFieldFolders || field.Name == SetupFieldUnknown {
 			return fmt.Errorf("field name %q is reserved", field.Name)
 		}
 		if _, dup := declared[field.Name]; dup {
@@ -685,6 +750,9 @@ func validateLibrarySetupField(field LibrarySetupField, earlier map[string]Libra
 	for _, option := range field.Options {
 		if strings.TrimSpace(option.Value) == "" || seen[option.Value] {
 			return fmt.Errorf("option values must be non-blank and unique")
+		}
+		if len(option.Value) > MaxLibrarySetupValueBytes || !utf8.ValidString(option.Value) {
+			return fmt.Errorf("option values must be valid UTF-8 of at most %d bytes", MaxLibrarySetupValueBytes)
 		}
 		seen[option.Value] = true
 		if strings.TrimSpace(option.Label.Resolve("")) == "" {
