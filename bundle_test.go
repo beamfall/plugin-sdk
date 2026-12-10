@@ -881,6 +881,64 @@ func TestValidateBundleLockableMediaFields(t *testing.T) {
 	}
 }
 
+// TestValidateBundleMediaSorts exercises the named multi-field Media sort
+// (CORE-3812): an ordered list of declared Sortable text MediaFields with a
+// label is accepted; a bad name, a duplicate, a missing label, an empty or
+// oversized key list, a repeated key, or a key that is undeclared, not
+// Sortable, or not text is rejected.
+func TestValidateBundleMediaSorts(t *testing.T) {
+	base := func() Bundle {
+		return Bundle{
+			ID:           "smoke",
+			Version:      "0.1.0",
+			SDKFloor:     Version,
+			SDKCeiling:   Version,
+			DisplayName:  L("Smoke"),
+			MediaLabel:   L("Item"),
+			MediaClasses: []string{"audio"},
+			MediaFields: []FieldSpec{
+				{Name: "brand", Type: "text", Sortable: true},
+				{Name: "disc", Type: "text", Sortable: true},
+				{Name: "track", Type: "text", Sortable: true},
+				{Name: "extra", Type: "text", Sortable: true},
+				{Name: "genre", Type: "text", Filterable: true},
+				{Name: "bpm", Type: "number", Sortable: true},
+			},
+			MediaSorts: []MediaSortSpec{{Name: "disc-order", Label: L("Disc order"), Fields: []string{"brand", "disc", "track"}}},
+			Layouts:    []LayoutSpec{{ID: "browse", Role: "browse"}},
+		}
+	}
+	if err := ValidateBundle(base()); err != nil {
+		t.Fatalf("ValidateBundle rejected a valid media sort: %v", err)
+	}
+	cases := map[string]func(*Bundle){
+		"bad name":      func(b *Bundle) { b.MediaSorts[0].Name = "Disc Order" },
+		"duplicate":     func(b *Bundle) { b.MediaSorts = append(b.MediaSorts, b.MediaSorts[0]) },
+		"field name":    func(b *Bundle) { b.MediaSorts[0].Name = "track" },
+		"no label":      func(b *Bundle) { b.MediaSorts[0].Label = nil },
+		"no english":    func(b *Bundle) { b.MediaSorts[0].Label = LocaleString{"fr": "Ordre"} },
+		"no fields":     func(b *Bundle) { b.MediaSorts[0].Fields = nil },
+		"too many":      func(b *Bundle) { b.MediaSorts[0].Fields = []string{"brand", "disc", "track", "extra", "brand"} },
+		"repeated":      func(b *Bundle) { b.MediaSorts[0].Fields = []string{"brand", "brand"} },
+		"undeclared":    func(b *Bundle) { b.MediaSorts[0].Fields = []string{"brand", "nope"} },
+		"not sortable":  func(b *Bundle) { b.MediaSorts[0].Fields = []string{"genre"} },
+		"not text":      func(b *Bundle) { b.MediaSorts[0].Fields = []string{"bpm"} },
+		"builtin title": func(b *Bundle) { b.MediaSorts[0].Fields = []string{"title"} },
+	}
+	for name, mutate := range cases {
+		b := base()
+		mutate(&b)
+		if err := ValidateBundle(b); err == nil {
+			t.Errorf("%s: ValidateBundle accepted an invalid media sort", name)
+		}
+	}
+	four := base()
+	four.MediaSorts[0].Fields = []string{"brand", "disc", "track", "extra"}
+	if err := ValidateBundle(four); err != nil {
+		t.Fatalf("ValidateBundle rejected a media sort of MaxMediaSortFields keys: %v", err)
+	}
+}
+
 // TestValidateBundleMediaFields exercises the Media-level typed field
 // declaration seam (MediaFields carries the same FieldTypes vocabulary as
 // Entity Kind fields): a valid declaration is accepted; an unknown field

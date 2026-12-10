@@ -1774,6 +1774,14 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.7.6: plugin-named Media sorts
+
+The `v0.7.6` patch (CORE-3812) is a module patch that leaves `const Version`
+at `0.7.1`, as `v0.7.4` did. It adds `Bundle.MediaSorts`, `MediaSortSpec` and
+`MaxMediaSortFields`. A bundle that declares no media sorts serializes and
+validates exactly as under `v0.7.5`, so no plugin ceiling moves; a plugin that
+adopts the field pins `v0.7.6`, after core pins it.
+
 ## v0.7.4: plugin-declared library types
 
 The `v0.7.4` patch (CORE-4018, ADR-0248) is a module patch that leaves `const
@@ -2282,6 +2290,12 @@ const MaxImportPageItems = 256
 ```
 
 MaxImportPageItems is the largest page a StreamingSource may hand to its callback. Keeping the bound in the contract lets consumers apply arbitrarily large imports without retaining the complete source in memory.
+
+```go
+const MaxMediaSortFields = 4
+```
+
+MaxMediaSortFields bounds the keys one MediaSortSpec may list.
 
 ```go
 const MaxVersionLabelLen = 64
@@ -3269,6 +3283,10 @@ type Bundle struct {
 	// a plugin that subdivides its Media declares a text field named
 	// "class" whose values key MediaClassLabels.
 	MediaFields []FieldSpec
+	// MediaSorts declares plugin-named multi-field orders over MediaFields
+	// that clients may offer beside the built-in sorts (see MediaSortSpec).
+	// Hosts that predate it ignore the list.
+	MediaSorts []MediaSortSpec
 	// LockableMediaFields declares which Media fields accept a per-field user
 	// lock ("user edits outrank all sources"). Each entry is a
 	// FieldMap-shaped key — a BuiltinMediaFields name ("summary", "year") or a
@@ -4968,6 +4986,25 @@ func ClassifyMediaFieldKey(key string, mediaFields map[string]string) (MediaFiel
 ```
 
 ClassifyMediaFieldKey resolves one FieldMap/ImpliedMediaFields key for a validated bundle's declared Media fields.
+
+## type MediaSortSpec
+
+```go
+type MediaSortSpec struct {
+	// Name is the identifier a host sort request names — a lowercase slug,
+	// never localized, unique among the bundle's MediaSorts and MediaFields
+	// (a host sort names either in one namespace).
+	Name string
+	// Label is the display label clients render for the sort (a locale map
+	// with an "en" entry).
+	Label LocaleString
+	// Fields lists 1 to MaxMediaSortFields declared Sortable text
+	// MediaFields by Name, in key order, each at most once.
+	Fields []string
+}
+```
+
+MediaSortSpec is a plugin-named order over its own Media fields (Bundle. MediaSorts): karaoke's "Disc order" sorts by brand, then disc, then track. Hosts order a Library browse by each field in turn, ignoring case, then by title; an item without a value for a key sorts after the items that have one, before the next key decides.
 
 ## type OriginHeader
 

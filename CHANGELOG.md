@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.7.6
+
+- Module patch: `const Version` stays `"0.7.1"`; the change is additive and
+  source-compatible (CORE-3812). Plugin ceilings do not move.
+- Adds `Bundle.MediaSorts`: a plugin names a multi-field order over its own
+  Media fields (`MediaSortSpec`: a slug `Name` that names no Media field, an
+  English-anchored `Label`, and 1 to `MaxMediaSortFields` (4) distinct
+  declared Sortable text `MediaFields` in key order), so karaoke can declare
+  "Disc order" as brand, disc-id, then track. Hosts sort by each field in
+  turn, ignoring case, then by title, with a blank value trailing its key.
+  Hosts that predate it ignore the list.
+
 ## v0.7.5
 
 - Module patch: `const Version` stays `"0.7.1"`; the change is additive and

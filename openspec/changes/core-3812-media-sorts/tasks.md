@@ -7,8 +7,8 @@
 ## 2. Prove
 
 - [x] 2.1 Unit test: a valid sort passes; each invalid shape is rejected
-- [x] 2.2 `openspec validate --all --strict` passes
-- [ ] 2.3 Scoped checks (`gofmt`, `go vet`, `go test`) pass on the lane head
+- [x] 2.2 `openspec validate core-3812-media-sorts --type change --strict` passes
+- [x] 2.3 `script/gate.sh` passes on the lane head in candidate mode for v0.7.6
 
 ## 3. Close
 

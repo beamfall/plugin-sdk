@@ -53,6 +53,14 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.7.6: plugin-named Media sorts
+
+The `v0.7.6` patch (CORE-3812) is a module patch that leaves `const Version`
+at `0.7.1`, as `v0.7.4` did. It adds `Bundle.MediaSorts`, `MediaSortSpec` and
+`MaxMediaSortFields`. A bundle that declares no media sorts serializes and
+validates exactly as under `v0.7.5`, so no plugin ceiling moves; a plugin that
+adopts the field pins `v0.7.6`, after core pins it.
+
 ## v0.7.4: plugin-declared library types
 
 The `v0.7.4` patch (CORE-4018, ADR-0248) is a module patch that leaves `const

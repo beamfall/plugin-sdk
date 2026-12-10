@@ -126,6 +126,9 @@ func ValidateBundle(bundle Bundle) error {
 			return fmt.Errorf("plugin %s: media field %q cannot be both sensitive and searchable", bundle.ID, field.Name)
 		}
 	}
+	if err := validateMediaSorts(bundle); err != nil {
+		return err
+	}
 	if err := validateScrobbleTarget(bundle, mediaFields); err != nil {
 		return err
 	}
@@ -1682,6 +1685,51 @@ func validatePartyTerms(terms *PartyTerms, partyEligible bool) error {
 	}
 	if len(terms.Requests) > 0 && len(terms.Request) == 0 {
 		return fmt.Errorf("requests is declared without request")
+	}
+	return nil
+}
+
+// validateMediaSorts checks each named Media sort: a unique slug name that
+// names no Media field, an English label, and 1 to MaxMediaSortFields
+// distinct keys, each a declared Sortable text MediaField. It runs after the
+// MediaFields checks, so field names are already unique.
+func validateMediaSorts(bundle Bundle) error {
+	sortable := map[string]bool{}
+	for _, field := range bundle.MediaFields {
+		sortable[field.Name] = field.Sortable && field.Type == "text"
+	}
+	names := map[string]bool{}
+	for _, mediaSort := range bundle.MediaSorts {
+		if !bundleSlugPattern.MatchString(mediaSort.Name) {
+			return fmt.Errorf("plugin %s: media sort %q must be a lowercase slug", bundle.ID, mediaSort.Name)
+		}
+		if names[mediaSort.Name] {
+			return fmt.Errorf("plugin %s: duplicate media sort %q", bundle.ID, mediaSort.Name)
+		}
+		// Hosts name a field and a media sort in one namespace ("field:<name>").
+		if _, isField := sortable[mediaSort.Name]; isField {
+			return fmt.Errorf("plugin %s: media sort %q shares its name with a media field", bundle.ID, mediaSort.Name)
+		}
+		names[mediaSort.Name] = true
+		if len(mediaSort.Label) == 0 {
+			return fmt.Errorf("plugin %s: media sort %q needs a label", bundle.ID, mediaSort.Name)
+		}
+		if err := validateLocaleString(mediaSort.Label); err != nil {
+			return fmt.Errorf("plugin %s: media sort %q label: %w", bundle.ID, mediaSort.Name, err)
+		}
+		if len(mediaSort.Fields) == 0 || len(mediaSort.Fields) > MaxMediaSortFields {
+			return fmt.Errorf("plugin %s: media sort %q must list 1 to %d fields, got %d", bundle.ID, mediaSort.Name, MaxMediaSortFields, len(mediaSort.Fields))
+		}
+		seen := map[string]bool{}
+		for _, name := range mediaSort.Fields {
+			if !sortable[name] {
+				return fmt.Errorf("plugin %s: media sort %q field %q is not a declared Sortable text media field", bundle.ID, mediaSort.Name, name)
+			}
+			if seen[name] {
+				return fmt.Errorf("plugin %s: media sort %q lists field %q twice", bundle.ID, mediaSort.Name, name)
+			}
+			seen[name] = true
+		}
 	}
 	return nil
 }

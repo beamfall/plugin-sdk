@@ -254,6 +254,12 @@ const MaxImportPageItems = 256
 MaxImportPageItems is the largest page a StreamingSource may hand to its callback. Keeping the bound in the contract lets consumers apply arbitrarily large imports without retaining the complete source in memory.
 
 ```go
+const MaxMediaSortFields = 4
+```
+
+MaxMediaSortFields bounds the keys one MediaSortSpec may list.
+
+```go
 const MaxVersionLabelLen = 64
 ```
 
@@ -1239,6 +1245,10 @@ type Bundle struct {
 	// a plugin that subdivides its Media declares a text field named
 	// "class" whose values key MediaClassLabels.
 	MediaFields []FieldSpec
+	// MediaSorts declares plugin-named multi-field orders over MediaFields
+	// that clients may offer beside the built-in sorts (see MediaSortSpec).
+	// Hosts that predate it ignore the list.
+	MediaSorts []MediaSortSpec
 	// LockableMediaFields declares which Media fields accept a per-field user
 	// lock ("user edits outrank all sources"). Each entry is a
 	// FieldMap-shaped key — a BuiltinMediaFields name ("summary", "year") or a
@@ -2938,6 +2948,25 @@ func ClassifyMediaFieldKey(key string, mediaFields map[string]string) (MediaFiel
 ```
 
 ClassifyMediaFieldKey resolves one FieldMap/ImpliedMediaFields key for a validated bundle's declared Media fields.
+
+## type MediaSortSpec
+
+```go
+type MediaSortSpec struct {
+	// Name is the identifier a host sort request names — a lowercase slug,
+	// never localized, unique among the bundle's MediaSorts and MediaFields
+	// (a host sort names either in one namespace).
+	Name string
+	// Label is the display label clients render for the sort (a locale map
+	// with an "en" entry).
+	Label LocaleString
+	// Fields lists 1 to MaxMediaSortFields declared Sortable text
+	// MediaFields by Name, in key order, each at most once.
+	Fields []string
+}
+```
+
+MediaSortSpec is a plugin-named order over its own Media fields (Bundle. MediaSorts): karaoke's "Disc order" sorts by brand, then disc, then track. Hosts order a Library browse by each field in turn, ignoring case, then by title; an item without a value for a key sorts after the items that have one, before the next key decides.
 
 ## type OriginHeader
 
