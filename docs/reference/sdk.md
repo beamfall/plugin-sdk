@@ -26,6 +26,88 @@ Host bounds for composable plugin extension declarations. Core and operator poli
 
 ```go
 const (
+	// LibraryGroupLocal is content in folders on the server.
+	LibraryGroupLocal = "local"
+	// LibraryGroupRemote is content from the internet or a provider.
+	LibraryGroupRemote = "remote"
+)
+```
+
+Library type groups: where the content of a Library comes from.
+
+```go
+const (
+	// LibrarySetupFolder scans one or more server folders.
+	LibrarySetupFolder = "folder"
+	// LibrarySetupFeed follows feeds and may save what they publish.
+	LibrarySetupFeed = "feed"
+	// LibrarySetupProvider connects to a provider such as a playlist and guide.
+	LibrarySetupProvider = "provider"
+)
+```
+
+Library setup kinds: the shape of the setup step.
+
+```go
+const (
+	SetupFieldText       = "text"
+	SetupFieldURL        = "url"
+	SetupFieldURLList    = "url-list"
+	SetupFieldTextList   = "text-list"
+	SetupFieldSelect     = "select"
+	SetupFieldToggle     = "toggle"
+	SetupFieldSecret     = "secret"
+	SetupFieldHeaderList = "header-list"
+)
+```
+
+Library setup field types. Each has exactly one generic host renderer.
+
+```go
+const (
+	// MaxLibraryTypes caps Bundle.LibraryTypes.
+	MaxLibraryTypes = 8
+	// MaxLibraryTypeDescriptionRunes caps each locale of a type's Description.
+	MaxLibraryTypeDescriptionRunes = 120
+	// MaxLibrarySetupFields caps LibrarySetupSpec.Fields.
+	MaxLibrarySetupFields = 16
+	// MaxLibrarySetupFolders caps the folders one setup may name.
+	MaxLibrarySetupFolders = 64
+	// MaxLibrarySetupListItems caps the items of one list field.
+	MaxLibrarySetupListItems = 500
+	// MaxLibrarySetupValueBytes caps one setup value (an item, a header
+	// value or a scalar) when the field declares no smaller MaxLength.
+	MaxLibrarySetupValueBytes = 4096
+	// MaxLibrarySetupHeaderNameBytes caps a header-list entry's name.
+	MaxLibrarySetupHeaderNameBytes = 128
+)
+```
+
+Bounds on library type declarations and setup input.
+
+```go
+const (
+	SetupRefusalRequired     = "required"
+	SetupRefusalUnknownField = "unknown-field"
+	SetupRefusalDuplicate    = "duplicate"
+	SetupRefusalShape        = "shape"
+	SetupRefusalInvalidURL   = "invalid-url"
+	SetupRefusalPattern      = "pattern"
+	SetupRefusalTooLong      = "too-long"
+	SetupRefusalTooMany      = "too-many"
+	SetupRefusalOption       = "option"
+	SetupRefusalFoldersMin   = "folders-min"
+	SetupRefusalFoldersMax   = "folders-max"
+	// SetupRefusalRejected is a plugin's semantic refusal, for example a
+	// playlist that does not parse or a feed that could not be followed.
+	SetupRefusalRejected = "rejected"
+)
+```
+
+Setup refusal codes. A refusal names a field and a code, never a value.
+
+```go
+const (
 	// MaxLiveSourceKeyBytes caps a LiveSource.Key.
 	MaxLiveSourceKeyBytes = 128
 	// MaxLocatorBytes caps a LiveSource.Locator.
@@ -142,6 +224,12 @@ const (
 Document kinds a ScraperSpec.DocumentMap may declare.
 
 ```go
+const DefaultLibraryTypeID = "library"
+```
+
+DefaultLibraryTypeID is the ID of the synthesised type of a plugin that declares no LibraryTypes.
+
+```go
 const FeatureAudioStation = "audio-station"
 ```
 
@@ -194,6 +282,12 @@ const PlayerSpecSchemaVersion = 1
 ```
 
 PlayerSpecSchemaVersion is the newest Player Spec schema this SDK validates (ADR-0246). A spec that declares a newer schemaVersion is ignored with a warning rather than rejected, so an older host never misrenders it.
+
+```go
+const SetupFieldFolders = "folders"
+```
+
+SetupFieldFolders is the refusal field name for the folder field.
 
 ```go
 const Version = "0.7.1"
@@ -468,6 +562,14 @@ func LayoutRoles() []string
 
 LayoutRoles returns the fixed Layout role vocabulary, named by shape, never domain: "browse" is the home Layout plugin-bound Libraries open on (exactly one per bundle); "detail" Layouts render one entity's page (zero or more, each optionally bound to a declared Entity Kind so clients can pick the right detail Layout for an entity).
 
+## func LibraryGroups
+
+```go
+func LibraryGroups() []string
+```
+
+LibraryGroups returns the closed LibraryTypeSpec.Group vocabulary.
+
 ## func LibraryIcons
 
 ```go
@@ -475,6 +577,22 @@ func LibraryIcons() []string
 ```
 
 LibraryIcons returns the closed vocabulary for LibraryDefaults.Icon: the symbol names hosts accept for a Library icon. Which drawing stands for each name is the client's choice.
+
+## func LibrarySetupFieldTypes
+
+```go
+func LibrarySetupFieldTypes() []string
+```
+
+LibrarySetupFieldTypes returns the closed LibrarySetupField.Type vocabulary.
+
+## func LibrarySetupKinds
+
+```go
+func LibrarySetupKinds() []string
+```
+
+LibrarySetupKinds returns the closed LibrarySetupSpec.Kind vocabulary.
 
 ## func LocalFileScraperKind
 
@@ -949,6 +1067,14 @@ func ValidateConfigFieldValue(field ConfigFieldSpec, raw string) error
 
 ValidateConfigFieldValue checks whether raw satisfies field's declared type, required constraint, option list, numeric bounds, rune length, and pattern.
 
+## func ValidateLibrarySetupInput
+
+```go
+func ValidateLibrarySetupInput(spec LibrarySetupSpec, input LibrarySetupInput) error
+```
+
+ValidateLibrarySetupInput checks input against spec: folder bounds, unknown and duplicate fields, required fields, value shapes, URL schemes, patterns, lengths, item counts and option membership. Fields hidden by VisibleWhen are neither required nor accepted. It returns a \*LibrarySetupError, whose refusals never quote a value, or nil.
+
 ## func ValidateLookupByIDTemplates
 
 ```go
@@ -1137,6 +1263,11 @@ type Bundle struct {
 	// core vocabulary; the values are plugin data. Declaring a scale
 	// requires declaring the "certification" text Media field.
 	CertificationScale []string
+	// LibraryTypes declares the kinds of Library this plugin offers and what
+	// the owner enters to create one (ADR-0248). Hosts render the choice and
+	// the setup step generically. Empty means one folder type synthesised by
+	// EffectiveLibraryTypes.
+	LibraryTypes []LibraryTypeSpec `json:",omitempty"`
 	// LibraryDefaults seeds new Libraries bound to this plugin (a Manager
 	// can still override per Library).
 	LibraryDefaults LibraryDefaults
@@ -2184,6 +2315,277 @@ type LibraryDefaults struct {
 ```
 
 LibraryDefaults are the creation-time defaults for plugin-bound Libraries.
+
+## type LibraryFolderRange
+
+```go
+type LibraryFolderRange struct {
+	Min int
+	Max int
+}
+```
+
+LibraryFolderRange bounds the server folders a setup takes. Max 0 means no upper bound; {0, 0} means the setup has no folder field.
+
+### func (LibraryFolderRange) None
+
+```go
+func (r LibraryFolderRange) None() bool
+```
+
+None reports whether the setup takes no folders at all.
+
+## type LibrarySetupApplier
+
+```go
+type LibrarySetupApplier interface {
+	ApplyLibrarySetup(ctx context.Context, libraryID, typeID string, input LibrarySetupInput) (LibrarySetupResult, error)
+}
+```
+
+LibrarySetupApplier is an optional plugin hook, discovered by type assertion, that core calls once the Library exists, with the non-secret input only. A refused value keeps the Library: the result names what was refused so the host can offer a retry against the same Library.
+
+## type LibrarySetupError
+
+```go
+type LibrarySetupError struct {
+	Refusals []LibrarySetupRefusal
+}
+```
+
+LibrarySetupError carries the refusals of an invalid setup input. Its message names fields and codes only.
+
+### func (*LibrarySetupError) Error
+
+```go
+func (e *LibrarySetupError) Error() string
+```
+
+## type LibrarySetupField
+
+```go
+type LibrarySetupField struct {
+	// Name is a lowercase slug, unique within the setup.
+	Name string
+	// Type is one of LibrarySetupFieldTypes.
+	Type string
+	// Label is required; Description is optional help text.
+	Label       LocaleString
+	Description LocaleString `json:",omitempty"`
+	Required    bool         `json:",omitempty"`
+	// Default prefills text, url, select and toggle fields. Secret fields
+	// never carry a default.
+	Default string `json:",omitempty"`
+	// Options are the choices of a select field, and only of one.
+	Options []ConfigOption `json:",omitempty"`
+	// Pattern constrains text and text-list values (a Go regexp, at most
+	// 256 bytes).
+	Pattern string `json:",omitempty"`
+	// MaxLength caps each value in runes; 0 means MaxLibrarySetupValueBytes.
+	MaxLength int `json:",omitempty"`
+	// MaxItems caps a list field; 0 means MaxLibrarySetupListItems.
+	MaxItems int `json:",omitempty"`
+	// Search names one of the plugin's Importers whose search the host
+	// offers beside a url-list.
+	Search string `json:",omitempty"`
+	// Secret marks text, url and url-list values as secret: write-only in
+	// the host's per-Library secret store. secret and header-list fields are
+	// always secret.
+	Secret bool `json:",omitempty"`
+	// Advanced fields render behind a disclosure.
+	Advanced bool `json:",omitempty"`
+	// VisibleWhen shows the field only while an earlier select or toggle
+	// field has the given value.
+	VisibleWhen *ConfigCondition `json:",omitempty"`
+}
+```
+
+LibrarySetupField declares one setup input.
+
+### func (LibrarySetupField) IsList
+
+```go
+func (f LibrarySetupField) IsList() bool
+```
+
+IsList reports whether the field takes several values.
+
+### func (LibrarySetupField) IsSecret
+
+```go
+func (f LibrarySetupField) IsSecret() bool
+```
+
+IsSecret reports whether the field's values are secret.
+
+## type LibrarySetupHeader
+
+```go
+type LibrarySetupHeader struct {
+	Name  string
+	Value string
+}
+```
+
+LibrarySetupHeader is one header-list entry. Value is secret.
+
+## type LibrarySetupInput
+
+```go
+type LibrarySetupInput struct {
+	Folders []string
+	Values  []LibrarySetupValue
+}
+```
+
+LibrarySetupInput is the owner's whole setup input. It may carry secrets: String, GoString and LogValue print field names and counts only.
+
+### func (LibrarySetupInput) GoString
+
+```go
+func (in LibrarySetupInput) GoString() string
+```
+
+GoString redacts like String.
+
+### func (LibrarySetupInput) LogValue
+
+```go
+func (in LibrarySetupInput) LogValue() slog.Value
+```
+
+LogValue redacts like String.
+
+### func (LibrarySetupInput) NonSecret
+
+```go
+func (in LibrarySetupInput) NonSecret(spec LibrarySetupSpec) LibrarySetupInput
+```
+
+NonSecret returns a copy of in without the values of spec's secret fields.
+
+### func (LibrarySetupInput) String
+
+```go
+func (in LibrarySetupInput) String() string
+```
+
+### func (LibrarySetupInput) Value
+
+```go
+func (in LibrarySetupInput) Value(name string) (LibrarySetupValue, bool)
+```
+
+Value returns the named field's input and whether it was given.
+
+## type LibrarySetupRefusal
+
+```go
+type LibrarySetupRefusal struct {
+	Field  string
+	Index  int
+	Code   string
+	Detail LocaleString `json:",omitempty"`
+}
+```
+
+LibrarySetupRefusal refuses one field, or one item of a list field when Index is 0 or more (-1 means the field as a whole). Detail is optional plugin copy and must never quote a secret value.
+
+## type LibrarySetupResult
+
+```go
+type LibrarySetupResult struct {
+	Refused []LibrarySetupRefusal `json:",omitempty"`
+}
+```
+
+LibrarySetupResult reports what an applier refused.
+
+## type LibrarySetupSpec
+
+```go
+type LibrarySetupSpec struct {
+	// Kind is one of LibrarySetupKinds. The host owns the step's lead
+	// sentence for each kind.
+	Kind string
+	// Folders bounds the folder field.
+	Folders LibraryFolderRange
+	// FolderLabel and FolderHelp override the host's folder field copy, for
+	// example "Save episodes in".
+	FolderLabel LocaleString `json:",omitempty"`
+	FolderHelp  LocaleString `json:",omitempty"`
+	// Fields are the ordered inputs after the folders.
+	Fields []LibrarySetupField `json:",omitempty"`
+}
+```
+
+LibrarySetupSpec declares a library type's setup step.
+
+## type LibrarySetupValidator
+
+```go
+type LibrarySetupValidator interface {
+	ValidateLibrarySetup(ctx context.Context, typeID string, input LibrarySetupInput) []LibrarySetupRefusal
+}
+```
+
+LibrarySetupValidator is an optional plugin hook, discovered by type assertion, for semantic checks the declaration cannot express. Core calls it after ValidateLibrarySetupInput passes and before anything is stored. It receives secret values and must not log, store or echo them.
+
+## type LibrarySetupValue
+
+```go
+type LibrarySetupValue struct {
+	Name    string
+	Value   string               `json:",omitempty"`
+	Values  []string             `json:",omitempty"`
+	Headers []LibrarySetupHeader `json:",omitempty"`
+}
+```
+
+LibrarySetupValue is the owner's input for one field: Value for scalar fields, Values for url-list and text-list, Headers for header-list.
+
+## type LibraryTypeSpec
+
+```go
+type LibraryTypeSpec struct {
+	// ID is a lowercase slug, unique within the plugin, stored on the
+	// Library with the plugin ID.
+	ID string
+	// DisplayName is the card title, for example "Podcasts". Required.
+	DisplayName LocaleString
+	// Description is a one-line card description of at most
+	// MaxLibraryTypeDescriptionRunes per locale. Required.
+	Description LocaleString
+	// Icon names an entry of LibraryIcons. Required.
+	Icon string
+	// Group is LibraryGroupLocal or LibraryGroupRemote.
+	Group string
+	// FamilyScope, when set, is the Bundle.FamilyScopes value a Library of
+	// this type takes, so one plugin can offer "Films" and "TV shows" as
+	// separate types.
+	FamilyScope string `json:",omitempty"`
+	// Setup is what the owner must enter.
+	Setup LibrarySetupSpec
+}
+```
+
+LibraryTypeSpec declares one kind of Library a plugin offers.
+
+### func EffectiveLibraryTypes
+
+```go
+func EffectiveLibraryTypes(bundle Bundle) []LibraryTypeSpec
+```
+
+EffectiveLibraryTypes returns the bundle's declared library types or, for a plugin that declares none, one synthesised folder type named after the plugin (ADR-0248 D6).
+
+### func LibraryTypeByID
+
+```go
+func LibraryTypeByID(bundle Bundle, id string) (LibraryTypeSpec, bool)
+```
+
+LibraryTypeByID returns the bundle's effective library type with id.
 
 ## type LiveOrigin
 

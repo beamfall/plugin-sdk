@@ -53,6 +53,17 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.7.4: plugin-declared library types
+
+The `v0.7.4` patch (CORE-4018, ADR-0248) is a module patch that leaves `const
+Version` at `0.7.1`, as `v0.7.3` did. It adds `Bundle.LibraryTypes`, the
+`LibrarySetupSpec` vocabulary, `EffectiveLibraryTypes`,
+`ValidateLibrarySetupInput` and the optional `LibrarySetupValidator` and
+`LibrarySetupApplier` hooks. A bundle that declares no library types
+serializes and validates exactly as under `v0.7.3`, so no plugin ceiling moves;
+a plugin that adopts the field pins `v0.7.4` and its row is re-recorded at the
+release tag that pins it, as after `v0.7.3`.
+
 ## v0.7.0: plugin-declared Player Spec
 
 The `v0.7.0` minor release (`const Version = "0.7.0"`, CORE-3869, ADR-0246)

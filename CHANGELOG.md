@@ -1,5 +1,21 @@
 # Changelog
 
+## v0.7.4
+
+- Module patch: `const Version` stays `"0.7.1"`; the change is additive and
+  source-compatible (CORE-4018, ADR-0248). Plugin ceilings do not move.
+- Adds `Bundle.LibraryTypes`: a plugin declares the kinds of Library it offers
+  (id, display name, one-line description, icon, `local` or `remote` group,
+  optional family scope) and a `LibrarySetupSpec` (`folder`, `feed` or
+  `provider` kind, folder bounds, ordered fields of eight types). `secret` and
+  `header-list` values are always secret. `ValidateBundle` checks them.
+- Adds `EffectiveLibraryTypes` and `LibraryTypeByID`: a plugin that declares
+  none gets one synthesised folder type with id `library`.
+- Adds `ValidateLibrarySetupInput`, whose `*LibrarySetupError` refusals name a
+  field, item index and code and never a value; `LibrarySetupInput` redacts
+  itself under `fmt` and `slog`, and `NonSecret` drops secret field values.
+- Adds the optional hooks `LibrarySetupValidator` and `LibrarySetupApplier`.
+
 ## v0.7.3
 
 - Module patch: `const Version` stays `"0.7.1"` and no exported function or type

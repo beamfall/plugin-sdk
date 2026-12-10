@@ -141,6 +141,11 @@ type Bundle struct {
 	// core vocabulary; the values are plugin data. Declaring a scale
 	// requires declaring the "certification" text Media field.
 	CertificationScale []string
+	// LibraryTypes declares the kinds of Library this plugin offers and what
+	// the owner enters to create one (ADR-0248). Hosts render the choice and
+	// the setup step generically. Empty means one folder type synthesised by
+	// EffectiveLibraryTypes.
+	LibraryTypes []LibraryTypeSpec `json:",omitempty"`
 	// LibraryDefaults seeds new Libraries bound to this plugin (a Manager
 	// can still override per Library).
 	LibraryDefaults LibraryDefaults

@@ -970,6 +970,9 @@ func ValidateBundle(bundle Bundle) error {
 	if len(bundle.FamilyScopes) > 0 && scopeDefaults != 1 {
 		return fmt.Errorf("plugin %s: a plugin declaring family scopes marks exactly one default, got %d", bundle.ID, scopeDefaults)
 	}
+	if err := validateLibraryTypes(bundle); err != nil {
+		return err
+	}
 	if err := validateInterop(bundle, mediaFields, containerKinds, scopeValues); err != nil {
 		return err
 	}

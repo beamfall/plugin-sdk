@@ -1,0 +1,714 @@
+package sdk
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"unicode/utf8"
+)
+
+// Plugin-declared library types (ADR-0248).
+//
+// A plugin declares the kinds of Library it offers and what the owner must
+// enter to create one. Hosts render the choice and the setup step generically
+// from this data: one renderer per setup field type, one lead sentence per
+// setup kind, and no per-plugin copy, icons or forms. The declarations are
+// data only (invariant 3).
+
+// Library type groups: where the content of a Library comes from.
+const (
+	// LibraryGroupLocal is content in folders on the server.
+	LibraryGroupLocal = "local"
+	// LibraryGroupRemote is content from the internet or a provider.
+	LibraryGroupRemote = "remote"
+)
+
+// Library setup kinds: the shape of the setup step.
+const (
+	// LibrarySetupFolder scans one or more server folders.
+	LibrarySetupFolder = "folder"
+	// LibrarySetupFeed follows feeds and may save what they publish.
+	LibrarySetupFeed = "feed"
+	// LibrarySetupProvider connects to a provider such as a playlist and guide.
+	LibrarySetupProvider = "provider"
+)
+
+// Library setup field types. Each has exactly one generic host renderer.
+const (
+	SetupFieldText       = "text"
+	SetupFieldURL        = "url"
+	SetupFieldURLList    = "url-list"
+	SetupFieldTextList   = "text-list"
+	SetupFieldSelect     = "select"
+	SetupFieldToggle     = "toggle"
+	SetupFieldSecret     = "secret"
+	SetupFieldHeaderList = "header-list"
+)
+
+// Bounds on library type declarations and setup input.
+const (
+	// MaxLibraryTypes caps Bundle.LibraryTypes.
+	MaxLibraryTypes = 8
+	// MaxLibraryTypeDescriptionRunes caps each locale of a type's Description.
+	MaxLibraryTypeDescriptionRunes = 120
+	// MaxLibrarySetupFields caps LibrarySetupSpec.Fields.
+	MaxLibrarySetupFields = 16
+	// MaxLibrarySetupFolders caps the folders one setup may name.
+	MaxLibrarySetupFolders = 64
+	// MaxLibrarySetupListItems caps the items of one list field.
+	MaxLibrarySetupListItems = 500
+	// MaxLibrarySetupValueBytes caps one setup value (an item, a header
+	// value or a scalar) when the field declares no smaller MaxLength.
+	MaxLibrarySetupValueBytes = 4096
+	// MaxLibrarySetupHeaderNameBytes caps a header-list entry's name.
+	MaxLibrarySetupHeaderNameBytes = 128
+)
+
+var (
+	libraryGroups          = []string{LibraryGroupLocal, LibraryGroupRemote}
+	librarySetupKinds      = []string{LibrarySetupFolder, LibrarySetupFeed, LibrarySetupProvider}
+	librarySetupFieldTypes = []string{
+		SetupFieldText, SetupFieldURL, SetupFieldURLList, SetupFieldTextList,
+		SetupFieldSelect, SetupFieldToggle, SetupFieldSecret, SetupFieldHeaderList,
+	}
+	setupHeaderNamePattern = regexp.MustCompile(`^[A-Za-z0-9!#$%&'*+.^_` + "`" + `|~-]+$`)
+)
+
+// LibraryGroups returns the closed LibraryTypeSpec.Group vocabulary.
+func LibraryGroups() []string { return copySlice(libraryGroups) }
+
+// LibrarySetupKinds returns the closed LibrarySetupSpec.Kind vocabulary.
+func LibrarySetupKinds() []string { return copySlice(librarySetupKinds) }
+
+// LibrarySetupFieldTypes returns the closed LibrarySetupField.Type vocabulary.
+func LibrarySetupFieldTypes() []string { return copySlice(librarySetupFieldTypes) }
+
+// LibraryTypeSpec declares one kind of Library a plugin offers.
+type LibraryTypeSpec struct {
+	// ID is a lowercase slug, unique within the plugin, stored on the
+	// Library with the plugin ID.
+	ID string
+	// DisplayName is the card title, for example "Podcasts". Required.
+	DisplayName LocaleString
+	// Description is a one-line card description of at most
+	// MaxLibraryTypeDescriptionRunes per locale. Required.
+	Description LocaleString
+	// Icon names an entry of LibraryIcons. Required.
+	Icon string
+	// Group is LibraryGroupLocal or LibraryGroupRemote.
+	Group string
+	// FamilyScope, when set, is the Bundle.FamilyScopes value a Library of
+	// this type takes, so one plugin can offer "Films" and "TV shows" as
+	// separate types.
+	FamilyScope string `json:",omitempty"`
+	// Setup is what the owner must enter.
+	Setup LibrarySetupSpec
+}
+
+// LibraryFolderRange bounds the server folders a setup takes. Max 0 means no
+// upper bound; {0, 0} means the setup has no folder field.
+type LibraryFolderRange struct {
+	Min int
+	Max int
+}
+
+// None reports whether the setup takes no folders at all.
+func (r LibraryFolderRange) None() bool { return r.Min == 0 && r.Max == 0 }
+
+// LibrarySetupSpec declares a library type's setup step.
+type LibrarySetupSpec struct {
+	// Kind is one of LibrarySetupKinds. The host owns the step's lead
+	// sentence for each kind.
+	Kind string
+	// Folders bounds the folder field.
+	Folders LibraryFolderRange
+	// FolderLabel and FolderHelp override the host's folder field copy, for
+	// example "Save episodes in".
+	FolderLabel LocaleString `json:",omitempty"`
+	FolderHelp  LocaleString `json:",omitempty"`
+	// Fields are the ordered inputs after the folders.
+	Fields []LibrarySetupField `json:",omitempty"`
+}
+
+// LibrarySetupField declares one setup input.
+type LibrarySetupField struct {
+	// Name is a lowercase slug, unique within the setup.
+	Name string
+	// Type is one of LibrarySetupFieldTypes.
+	Type string
+	// Label is required; Description is optional help text.
+	Label       LocaleString
+	Description LocaleString `json:",omitempty"`
+	Required    bool         `json:",omitempty"`
+	// Default prefills text, url, select and toggle fields. Secret fields
+	// never carry a default.
+	Default string `json:",omitempty"`
+	// Options are the choices of a select field, and only of one.
+	Options []ConfigOption `json:",omitempty"`
+	// Pattern constrains text and text-list values (a Go regexp, at most
+	// 256 bytes).
+	Pattern string `json:",omitempty"`
+	// MaxLength caps each value in runes; 0 means MaxLibrarySetupValueBytes.
+	MaxLength int `json:",omitempty"`
+	// MaxItems caps a list field; 0 means MaxLibrarySetupListItems.
+	MaxItems int `json:",omitempty"`
+	// Search names one of the plugin's Importers whose search the host
+	// offers beside a url-list.
+	Search string `json:",omitempty"`
+	// Secret marks text, url and url-list values as secret: write-only in
+	// the host's per-Library secret store. secret and header-list fields are
+	// always secret.
+	Secret bool `json:",omitempty"`
+	// Advanced fields render behind a disclosure.
+	Advanced bool `json:",omitempty"`
+	// VisibleWhen shows the field only while an earlier select or toggle
+	// field has the given value.
+	VisibleWhen *ConfigCondition `json:",omitempty"`
+}
+
+// IsSecret reports whether the field's values are secret.
+func (f LibrarySetupField) IsSecret() bool {
+	return f.Secret || f.Type == SetupFieldSecret || f.Type == SetupFieldHeaderList
+}
+
+// IsList reports whether the field takes several values.
+func (f LibrarySetupField) IsList() bool {
+	return f.Type == SetupFieldURLList || f.Type == SetupFieldTextList || f.Type == SetupFieldHeaderList
+}
+
+// LibrarySetupHeader is one header-list entry. Value is secret.
+type LibrarySetupHeader struct {
+	Name  string
+	Value string
+}
+
+// LibrarySetupValue is the owner's input for one field: Value for scalar
+// fields, Values for url-list and text-list, Headers for header-list.
+type LibrarySetupValue struct {
+	Name    string
+	Value   string               `json:",omitempty"`
+	Values  []string             `json:",omitempty"`
+	Headers []LibrarySetupHeader `json:",omitempty"`
+}
+
+// LibrarySetupInput is the owner's whole setup input. It may carry secrets:
+// String, GoString and LogValue print field names and counts only.
+type LibrarySetupInput struct {
+	Folders []string
+	Values  []LibrarySetupValue
+}
+
+// Value returns the named field's input and whether it was given.
+func (in LibrarySetupInput) Value(name string) (LibrarySetupValue, bool) {
+	for _, value := range in.Values {
+		if value.Name == name {
+			return value, true
+		}
+	}
+	return LibrarySetupValue{}, false
+}
+
+// NonSecret returns a copy of in without the values of spec's secret fields.
+func (in LibrarySetupInput) NonSecret(spec LibrarySetupSpec) LibrarySetupInput {
+	out := LibrarySetupInput{Folders: copySlice(in.Folders)}
+	for _, value := range in.Values {
+		field, ok := spec.field(value.Name)
+		if !ok || field.IsSecret() {
+			continue
+		}
+		out.Values = append(out.Values, LibrarySetupValue{Name: value.Name, Value: value.Value, Values: copySlice(value.Values)})
+	}
+	return out
+}
+
+func (in LibrarySetupInput) String() string {
+	names := make([]string, 0, len(in.Values))
+	for _, value := range in.Values {
+		names = append(names, value.Name)
+	}
+	return fmt.Sprintf("LibrarySetupInput{folders: %d, fields: [%s]}", len(in.Folders), strings.Join(names, " "))
+}
+
+// GoString redacts like String.
+func (in LibrarySetupInput) GoString() string { return in.String() }
+
+// LogValue redacts like String.
+func (in LibrarySetupInput) LogValue() slog.Value { return slog.StringValue(in.String()) }
+
+func (s LibrarySetupSpec) field(name string) (LibrarySetupField, bool) {
+	for _, field := range s.Fields {
+		if field.Name == name {
+			return field, true
+		}
+	}
+	return LibrarySetupField{}, false
+}
+
+// Setup refusal codes. A refusal names a field and a code, never a value.
+const (
+	SetupRefusalRequired     = "required"
+	SetupRefusalUnknownField = "unknown-field"
+	SetupRefusalDuplicate    = "duplicate"
+	SetupRefusalShape        = "shape"
+	SetupRefusalInvalidURL   = "invalid-url"
+	SetupRefusalPattern      = "pattern"
+	SetupRefusalTooLong      = "too-long"
+	SetupRefusalTooMany      = "too-many"
+	SetupRefusalOption       = "option"
+	SetupRefusalFoldersMin   = "folders-min"
+	SetupRefusalFoldersMax   = "folders-max"
+	// SetupRefusalRejected is a plugin's semantic refusal, for example a
+	// playlist that does not parse or a feed that could not be followed.
+	SetupRefusalRejected = "rejected"
+)
+
+// SetupFieldFolders is the refusal field name for the folder field.
+const SetupFieldFolders = "folders"
+
+// LibrarySetupRefusal refuses one field, or one item of a list field when
+// Index is 0 or more (-1 means the field as a whole). Detail is optional
+// plugin copy and must never quote a secret value.
+type LibrarySetupRefusal struct {
+	Field  string
+	Index  int
+	Code   string
+	Detail LocaleString `json:",omitempty"`
+}
+
+// LibrarySetupError carries the refusals of an invalid setup input. Its
+// message names fields and codes only.
+type LibrarySetupError struct {
+	Refusals []LibrarySetupRefusal
+}
+
+func (e *LibrarySetupError) Error() string {
+	parts := make([]string, 0, len(e.Refusals))
+	for _, r := range e.Refusals {
+		if r.Index >= 0 {
+			parts = append(parts, fmt.Sprintf("%s[%d]: %s", r.Field, r.Index, r.Code))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s: %s", r.Field, r.Code))
+		}
+	}
+	return "sdk: library setup refused: " + strings.Join(parts, ", ")
+}
+
+// LibrarySetupValidator is an optional plugin hook, discovered by type
+// assertion, for semantic checks the declaration cannot express. Core calls it
+// after ValidateLibrarySetupInput passes and before anything is stored. It
+// receives secret values and must not log, store or echo them.
+type LibrarySetupValidator interface {
+	ValidateLibrarySetup(ctx context.Context, typeID string, input LibrarySetupInput) []LibrarySetupRefusal
+}
+
+// LibrarySetupApplier is an optional plugin hook, discovered by type
+// assertion, that core calls once the Library exists, with the non-secret
+// input only. A refused value keeps the Library: the result names what was
+// refused so the host can offer a retry against the same Library.
+type LibrarySetupApplier interface {
+	ApplyLibrarySetup(ctx context.Context, libraryID, typeID string, input LibrarySetupInput) (LibrarySetupResult, error)
+}
+
+// LibrarySetupResult reports what an applier refused.
+type LibrarySetupResult struct {
+	Refused []LibrarySetupRefusal `json:",omitempty"`
+}
+
+// EffectiveLibraryTypes returns the bundle's declared library types or, for a
+// plugin that declares none, one synthesised folder type named after the
+// plugin (ADR-0248 D6).
+func EffectiveLibraryTypes(bundle Bundle) []LibraryTypeSpec {
+	if len(bundle.LibraryTypes) > 0 {
+		out := make([]LibraryTypeSpec, len(bundle.LibraryTypes))
+		copy(out, bundle.LibraryTypes)
+		return out
+	}
+	icon := bundle.LibraryDefaults.Icon
+	if icon == "" {
+		icon = "folder"
+	}
+	return []LibraryTypeSpec{{
+		ID:          DefaultLibraryTypeID,
+		DisplayName: copyLocaleString(bundle.DisplayName),
+		Icon:        icon,
+		Group:       LibraryGroupLocal,
+		Setup:       LibrarySetupSpec{Kind: LibrarySetupFolder, Folders: LibraryFolderRange{Min: 1}},
+	}}
+}
+
+// DefaultLibraryTypeID is the ID of the synthesised type of a plugin that
+// declares no LibraryTypes.
+const DefaultLibraryTypeID = "library"
+
+// LibraryTypeByID returns the bundle's effective library type with id.
+func LibraryTypeByID(bundle Bundle, id string) (LibraryTypeSpec, bool) {
+	for _, spec := range EffectiveLibraryTypes(bundle) {
+		if spec.ID == id {
+			return spec, true
+		}
+	}
+	return LibraryTypeSpec{}, false
+}
+
+// ValidateLibrarySetupInput checks input against spec: folder bounds, unknown
+// and duplicate fields, required fields, value shapes, URL schemes, patterns,
+// lengths, item counts and option membership. Fields hidden by VisibleWhen
+// are neither required nor accepted. It returns a *LibrarySetupError, whose
+// refusals never quote a value, or nil.
+func ValidateLibrarySetupInput(spec LibrarySetupSpec, input LibrarySetupInput) error {
+	var refusals []LibrarySetupRefusal
+	refuse := func(field string, index int, code string) {
+		refusals = append(refusals, LibrarySetupRefusal{Field: field, Index: index, Code: code})
+	}
+
+	folders := 0
+	seenFolders := map[string]bool{}
+	for i, folder := range input.Folders {
+		if strings.TrimSpace(folder) == "" || len(folder) > MaxLibrarySetupValueBytes || !utf8.ValidString(folder) {
+			refuse(SetupFieldFolders, i, SetupRefusalShape)
+			continue
+		}
+		if seenFolders[folder] {
+			refuse(SetupFieldFolders, i, SetupRefusalDuplicate)
+			continue
+		}
+		seenFolders[folder] = true
+		folders++
+	}
+	switch {
+	case spec.Folders.None() && len(input.Folders) > 0:
+		refuse(SetupFieldFolders, -1, SetupRefusalFoldersMax)
+	case folders < spec.Folders.Min:
+		refuse(SetupFieldFolders, -1, SetupRefusalFoldersMin)
+	case spec.Folders.Max > 0 && folders > spec.Folders.Max, folders > MaxLibrarySetupFolders:
+		refuse(SetupFieldFolders, -1, SetupRefusalFoldersMax)
+	}
+
+	given := map[string]LibrarySetupValue{}
+	for _, value := range input.Values {
+		if _, ok := spec.field(value.Name); !ok {
+			refuse(value.Name, -1, SetupRefusalUnknownField)
+			continue
+		}
+		if _, dup := given[value.Name]; dup {
+			refuse(value.Name, -1, SetupRefusalDuplicate)
+			continue
+		}
+		given[value.Name] = value
+	}
+
+	effective := func(name string) string {
+		if value, ok := given[name]; ok {
+			return value.Value
+		}
+		field, _ := spec.field(name)
+		return field.Default
+	}
+	for _, field := range spec.Fields {
+		value, present := given[field.Name]
+		if field.VisibleWhen != nil && effective(field.VisibleWhen.Field) != field.VisibleWhen.Equals {
+			if present && !setupValueEmpty(value) {
+				refuse(field.Name, -1, SetupRefusalUnknownField)
+			}
+			continue
+		}
+		if !present || setupValueEmpty(value) {
+			if field.Required {
+				refuse(field.Name, -1, SetupRefusalRequired)
+			}
+			continue
+		}
+		refusals = append(refusals, validateSetupValue(field, value)...)
+	}
+	if len(refusals) == 0 {
+		return nil
+	}
+	return &LibrarySetupError{Refusals: refusals}
+}
+
+func setupValueEmpty(value LibrarySetupValue) bool {
+	return value.Value == "" && len(value.Values) == 0 && len(value.Headers) == 0
+}
+
+func validateSetupValue(field LibrarySetupField, value LibrarySetupValue) []LibrarySetupRefusal {
+	var refusals []LibrarySetupRefusal
+	refuse := func(index int, code string) {
+		refusals = append(refusals, LibrarySetupRefusal{Field: field.Name, Index: index, Code: code})
+	}
+	limit := field.MaxLength
+	maxItems := field.MaxItems
+	if maxItems == 0 {
+		maxItems = MaxLibrarySetupListItems
+	}
+	tooLong := func(s string) bool {
+		if len(s) > MaxLibrarySetupValueBytes {
+			return true
+		}
+		return limit > 0 && utf8.RuneCountInString(s) > limit
+	}
+	var pattern *regexp.Regexp
+	if field.Pattern != "" {
+		pattern = regexp.MustCompile(field.Pattern) // ValidateBundle compiled it already
+	}
+
+	switch field.Type {
+	case SetupFieldURLList, SetupFieldTextList:
+		if value.Value != "" || len(value.Headers) > 0 {
+			refuse(-1, SetupRefusalShape)
+			return refusals
+		}
+		if len(value.Values) > maxItems {
+			refuse(-1, SetupRefusalTooMany)
+			return refusals
+		}
+		seen := map[string]bool{}
+		for i, item := range value.Values {
+			switch {
+			case strings.TrimSpace(item) == "" || !utf8.ValidString(item):
+				refuse(i, SetupRefusalShape)
+			case tooLong(item):
+				refuse(i, SetupRefusalTooLong)
+			case seen[item]:
+				refuse(i, SetupRefusalDuplicate)
+			case field.Type == SetupFieldURLList && !setupURLValid(item):
+				refuse(i, SetupRefusalInvalidURL)
+			case pattern != nil && !pattern.MatchString(item):
+				refuse(i, SetupRefusalPattern)
+			}
+			seen[item] = true
+		}
+	case SetupFieldHeaderList:
+		if value.Value != "" || len(value.Values) > 0 {
+			refuse(-1, SetupRefusalShape)
+			return refusals
+		}
+		if len(value.Headers) > maxItems {
+			refuse(-1, SetupRefusalTooMany)
+			return refusals
+		}
+		seen := map[string]bool{}
+		for i, header := range value.Headers {
+			key := strings.ToLower(header.Name)
+			switch {
+			case header.Name == "" || len(header.Name) > MaxLibrarySetupHeaderNameBytes || !setupHeaderNamePattern.MatchString(header.Name):
+				refuse(i, SetupRefusalShape)
+			case header.Value == "" || strings.ContainsAny(header.Value, "\r\n\x00") || !utf8.ValidString(header.Value):
+				refuse(i, SetupRefusalShape)
+			case tooLong(header.Value):
+				refuse(i, SetupRefusalTooLong)
+			case seen[key]:
+				refuse(i, SetupRefusalDuplicate)
+			}
+			seen[key] = true
+		}
+	default:
+		if len(value.Values) > 0 || len(value.Headers) > 0 || !utf8.ValidString(value.Value) {
+			refuse(-1, SetupRefusalShape)
+			return refusals
+		}
+		raw := value.Value
+		switch {
+		case tooLong(raw):
+			refuse(-1, SetupRefusalTooLong)
+		case field.Type == SetupFieldURL && !setupURLValid(raw):
+			refuse(-1, SetupRefusalInvalidURL)
+		case field.Type == SetupFieldToggle && raw != "true" && raw != "false":
+			refuse(-1, SetupRefusalShape)
+		case field.Type == SetupFieldSelect && !slices.ContainsFunc(field.Options, func(o ConfigOption) bool { return o.Value == raw }):
+			refuse(-1, SetupRefusalOption)
+		case pattern != nil && !pattern.MatchString(raw):
+			refuse(-1, SetupRefusalPattern)
+		}
+	}
+	return refusals
+}
+
+func setupURLValid(raw string) bool {
+	if strings.ContainsAny(raw, " \t\r\n\x00") {
+		return false
+	}
+	parsed, err := url.Parse(raw)
+	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host != ""
+}
+
+func validateLibraryTypes(bundle Bundle) error {
+	if len(bundle.LibraryTypes) > MaxLibraryTypes {
+		return fmt.Errorf("plugin %s: declares %d library types, at most %d", bundle.ID, len(bundle.LibraryTypes), MaxLibraryTypes)
+	}
+	importers := map[string]bool{}
+	for _, importer := range bundle.Importers {
+		importers[importer.ID] = true
+	}
+	seen := map[string]bool{}
+	for _, spec := range bundle.LibraryTypes {
+		where := fmt.Sprintf("plugin %s: library type %q", bundle.ID, spec.ID)
+		if !bundleSlugPattern.MatchString(spec.ID) {
+			return fmt.Errorf("%s: id must be a lowercase slug", where)
+		}
+		if seen[spec.ID] {
+			return fmt.Errorf("plugin %s: duplicate library type %q", bundle.ID, spec.ID)
+		}
+		seen[spec.ID] = true
+		if strings.TrimSpace(spec.DisplayName.Resolve("")) == "" {
+			return fmt.Errorf("%s: display name is required", where)
+		}
+		if err := validateLocaleString(spec.DisplayName); err != nil {
+			return fmt.Errorf("%s: display name: %w", where, err)
+		}
+		if strings.TrimSpace(spec.Description.Resolve("")) == "" {
+			return fmt.Errorf("%s: description is required", where)
+		}
+		if err := validateLocaleString(spec.Description); err != nil {
+			return fmt.Errorf("%s: description: %w", where, err)
+		}
+		for tag, text := range spec.Description {
+			if utf8.RuneCountInString(text) > MaxLibraryTypeDescriptionRunes {
+				return fmt.Errorf("%s: description for %q exceeds %d characters", where, tag, MaxLibraryTypeDescriptionRunes)
+			}
+		}
+		for tag := range spec.DisplayName {
+			if _, ok := spec.Description[tag]; !ok {
+				return fmt.Errorf("%s: description has no %q entry to match the display name", where, tag)
+			}
+		}
+		if !slices.Contains(LibraryIcons(), spec.Icon) {
+			return fmt.Errorf("%s: icon %q is not in {%s}", where, spec.Icon, strings.Join(LibraryIcons(), ", "))
+		}
+		if !slices.Contains(libraryGroups, spec.Group) {
+			return fmt.Errorf("%s: group %q is not in {%s}", where, spec.Group, strings.Join(libraryGroups, ", "))
+		}
+		if spec.FamilyScope != "" && !bundle.FamilyScopeValid(spec.FamilyScope) {
+			return fmt.Errorf("%s: family scope %q is not declared in FamilyScopes", where, spec.FamilyScope)
+		}
+		if err := validateLibrarySetupSpec(spec.Setup, importers); err != nil {
+			return fmt.Errorf("%s: setup: %w", where, err)
+		}
+	}
+	return nil
+}
+
+func validateLibrarySetupSpec(setup LibrarySetupSpec, importers map[string]bool) error {
+	if !slices.Contains(librarySetupKinds, setup.Kind) {
+		return fmt.Errorf("kind %q is not in {%s}", setup.Kind, strings.Join(librarySetupKinds, ", "))
+	}
+	r := setup.Folders
+	switch {
+	case r.Min < 0 || r.Max < 0:
+		return fmt.Errorf("folder bounds must not be negative")
+	case r.Max > 0 && r.Max < r.Min:
+		return fmt.Errorf("folder max %d is below min %d", r.Max, r.Min)
+	case r.Min > MaxLibrarySetupFolders || r.Max > MaxLibrarySetupFolders:
+		return fmt.Errorf("folder bounds exceed %d", MaxLibrarySetupFolders)
+	case setup.Kind == LibrarySetupFolder && r.Min < 1:
+		return fmt.Errorf("a folder setup needs at least one folder")
+	case r.None() && (len(setup.FolderLabel) > 0 || len(setup.FolderHelp) > 0):
+		return fmt.Errorf("folder label and help need a folder field")
+	}
+	if err := validateLocaleString(setup.FolderLabel); err != nil {
+		return fmt.Errorf("folder label: %w", err)
+	}
+	if err := validateLocaleString(setup.FolderHelp); err != nil {
+		return fmt.Errorf("folder help: %w", err)
+	}
+	if len(setup.Fields) > MaxLibrarySetupFields {
+		return fmt.Errorf("declares %d fields, at most %d", len(setup.Fields), MaxLibrarySetupFields)
+	}
+	declared := map[string]LibrarySetupField{}
+	for _, field := range setup.Fields {
+		if field.Name == SetupFieldFolders {
+			return fmt.Errorf("field name %q is reserved", field.Name)
+		}
+		if _, dup := declared[field.Name]; dup {
+			return fmt.Errorf("duplicate field %q", field.Name)
+		}
+		if err := validateLibrarySetupField(field, declared, importers); err != nil {
+			return fmt.Errorf("field %q: %w", field.Name, err)
+		}
+		declared[field.Name] = field
+	}
+	return nil
+}
+
+func validateLibrarySetupField(field LibrarySetupField, earlier map[string]LibrarySetupField, importers map[string]bool) error {
+	if !bundleSlugPattern.MatchString(field.Name) {
+		return fmt.Errorf("name must be a lowercase slug")
+	}
+	if !slices.Contains(librarySetupFieldTypes, field.Type) {
+		return fmt.Errorf("type %q is not in {%s}", field.Type, strings.Join(librarySetupFieldTypes, ", "))
+	}
+	if strings.TrimSpace(field.Label.Resolve("")) == "" {
+		return fmt.Errorf("label is required")
+	}
+	if err := validateLocaleString(field.Label); err != nil {
+		return fmt.Errorf("label: %w", err)
+	}
+	if err := validateLocaleString(field.Description); err != nil {
+		return fmt.Errorf("description: %w", err)
+	}
+	isSelect := field.Type == SetupFieldSelect
+	switch {
+	case isSelect && len(field.Options) == 0:
+		return fmt.Errorf("a select needs options")
+	case !isSelect && len(field.Options) > 0:
+		return fmt.Errorf("options are only valid on a select")
+	case field.Secret && (field.Type == SetupFieldSelect || field.Type == SetupFieldToggle || field.Type == SetupFieldTextList):
+		return fmt.Errorf("a %s cannot be secret", field.Type)
+	case field.Pattern != "" && field.Type != SetupFieldText && field.Type != SetupFieldTextList:
+		return fmt.Errorf("pattern is only valid on text and text-list")
+	case len(field.Pattern) > 256:
+		return fmt.Errorf("pattern exceeds 256 bytes")
+	case field.MaxLength < 0 || field.MaxLength > MaxLibrarySetupValueBytes:
+		return fmt.Errorf("maxLength must be in [0, %d]", MaxLibrarySetupValueBytes)
+	case field.MaxLength > 0 && (isSelect || field.Type == SetupFieldToggle):
+		return fmt.Errorf("maxLength is not valid on a %s", field.Type)
+	case field.MaxItems < 0 || field.MaxItems > MaxLibrarySetupListItems:
+		return fmt.Errorf("maxItems must be in [0, %d]", MaxLibrarySetupListItems)
+	case field.MaxItems > 0 && !field.IsList():
+		return fmt.Errorf("maxItems is only valid on a list")
+	case field.Search != "" && field.Type != SetupFieldURLList:
+		return fmt.Errorf("search is only valid on a url-list")
+	case field.Search != "" && !importers[field.Search]:
+		return fmt.Errorf("search names undeclared importer %q", field.Search)
+	case field.Default != "" && (field.IsSecret() || field.IsList()):
+		return fmt.Errorf("a secret or list field cannot carry a default")
+	}
+	if field.Pattern != "" {
+		if _, err := regexp.Compile(field.Pattern); err != nil {
+			return fmt.Errorf("pattern is invalid: %w", err)
+		}
+	}
+	seen := map[string]bool{}
+	for _, option := range field.Options {
+		if strings.TrimSpace(option.Value) == "" || seen[option.Value] {
+			return fmt.Errorf("option values must be non-blank and unique")
+		}
+		seen[option.Value] = true
+		if strings.TrimSpace(option.Label.Resolve("")) == "" {
+			return fmt.Errorf("option %q label is required", option.Value)
+		}
+		if err := validateLocaleString(option.Label); err != nil {
+			return fmt.Errorf("option %q label: %w", option.Value, err)
+		}
+	}
+	if field.Default != "" {
+		if refusals := validateSetupValue(field, LibrarySetupValue{Name: field.Name, Value: field.Default}); len(refusals) > 0 {
+			return fmt.Errorf("default is invalid: %s", refusals[0].Code)
+		}
+	}
+	if cond := field.VisibleWhen; cond != nil {
+		target, ok := earlier[cond.Field]
+		switch {
+		case !ok:
+			return fmt.Errorf("visibleWhen must name an earlier field")
+		case target.Type != SetupFieldSelect && target.Type != SetupFieldToggle:
+			return fmt.Errorf("visibleWhen must name a select or toggle")
+		case len(validateSetupValue(target, LibrarySetupValue{Name: target.Name, Value: cond.Equals})) > 0:
+			return fmt.Errorf("visibleWhen value is not valid for %q", target.Name)
+		}
+	}
+	return nil
+}
