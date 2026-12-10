@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.7.5
+
+- Module patch: `const Version` stays `"0.7.1"`; the change is additive and
+  source-compatible (CORE-4039). A Library setup `Search` may name a `Scraper`
+  with a `SearchTemplate`. The release-identity check accepts this tag because
+  it is a module patch on the `0.7` line (CORE-4066).
+
 ## v0.7.4
 
 - Module patch: `const Version` stays `"0.7.1"`; the change is additive and
