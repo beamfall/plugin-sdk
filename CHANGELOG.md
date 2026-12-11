@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Adds the `subscription-new` Source kind: new entries of the
+  Subscriptions the Profile follows, Profile-scoped, no parameters. Core
+  already evaluates it (CORE-2958); this lets plugins declare it (CORE-3243).
+
 ## v0.7.7
 
 - Module patch: `const Version` stays `"0.7.1"`; the change is additive and

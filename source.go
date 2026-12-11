@@ -53,6 +53,10 @@ var sourceKinds = []string{
 	// (for example algorithmic trending lists). Source.Value selects the
 	// directory query shape while provenance/title copy stays plugin-owned.
 	"directory",
+	// subscription-new: new entries of the Subscriptions the Profile follows
+	// (a "new entries" rail). Profile-scoped like the engagement feeds; takes
+	// no parameters.
+	"subscription-new",
 }
 
 // SourceKinds returns the fixed Source vocabulary: bounded, server-evaluated

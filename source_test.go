@@ -37,6 +37,7 @@ var sourceKindFixtures = []sourceKindFixture{
 	{kind: "availability", values: []string{"archived", "streamed-provisional", "not-downloaded"}},
 	{kind: "watched-by-any-profile", values: []string{"any", "none"}},
 	{kind: "directory", values: []string{"trending"}},
+	{kind: "subscription-new"},
 }
 
 func (fixture sourceKindFixture) canonicalSource() SourceSpec {
