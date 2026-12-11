@@ -1,15 +1,15 @@
 ## 1. Build
 
-- [ ] 1.1 Add `ChildListing.GroupsPath`, `GroupSequence`, `Detail` and `MaxChildDetails`
-- [ ] 1.2 Add `EntityMap.KindRelations`; document `{parent}` lookups, ordinal map paths and `Path` `"$"`
-- [ ] 1.3 Validate the new fields in `ValidateBundle`, sharing the sibling-relation check with `ContainerRelations`
-- [ ] 1.4 Regenerate docs with `script/gen-docs.sh`; CHANGELOG and COMPATIBILITY entries
+- [x] 1.1 Add `ChildListing.GroupsPath`, `GroupSequence`, `Detail` and `MaxChildDetails`
+- [x] 1.2 Add `EntityMap.KindRelations`; document `{parent}` lookups, ordinal map paths and `Path` `"$"`
+- [x] 1.3 Validate the new fields in `ValidateBundle`, sharing the sibling-relation check with `ContainerRelations`
+- [x] 1.4 Regenerate docs with `script/gen-docs.sh`; CHANGELOG and COMPATIBILITY entries
 
 ## 2. Prove
 
-- [ ] 2.1 Unit tests: each new shape is accepted; each invalid shape is rejected
-- [ ] 2.2 `openspec validate --all --strict` passes
-- [ ] 2.3 gofmt, vet, `go test ./...` and golangci-lint pass on the lane head
+- [x] 2.1 Unit tests: each new shape is accepted; each invalid shape is rejected
+- [x] 2.2 `openspec validate --all --strict` passes
+- [x] 2.3 gofmt, vet, `go test ./...` and golangci-lint pass on the lane head
 
 ## 3. Close
 

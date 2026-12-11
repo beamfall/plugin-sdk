@@ -802,6 +802,9 @@ func ValidateBundle(bundle Bundle) error {
 				if strings.TrimSpace(entityMap.Path) == "" {
 					return fmt.Errorf("plugin %s: scraper %q entity map for kind %q requires a path", bundle.ID, scraper.ID, entityMap.Kind)
 				}
+				if rootElementPath(entityMap) && strings.TrimSpace(entityMap.NamePath) == "" {
+					return fmt.Errorf("plugin %s: scraper %q entity map for kind %q with path \"$\" requires a name path", bundle.ID, scraper.ID, entityMap.Kind)
+				}
 			}
 			if entityMap.ArtworkPath != "" && strings.TrimSpace(entityMap.ArtworkPath) == "" {
 				return fmt.Errorf("plugin %s: scraper %q entity map for kind %q has a blank artwork path", bundle.ID, scraper.ID, entityMap.Kind)
@@ -827,6 +830,9 @@ func ValidateBundle(bundle Bundle) error {
 				}
 				if strings.Contains(entityMap.LookupTemplate, "{query.lucene}") {
 					return fmt.Errorf("plugin %s: scraper %q entity map for kind %q reference lookup template uses {query.lucene} outside SearchTemplate", bundle.ID, scraper.ID, entityMap.Kind)
+				}
+				if strings.Contains(entityMap.LookupTemplate, "{parent}") {
+					return fmt.Errorf("plugin %s: scraper %q entity map for kind %q reference lookup template uses {parent} outside LookupTemplate and ItemLookupTemplate", bundle.ID, scraper.ID, entityMap.Kind)
 				}
 			} else if entityMap.MaxLookups < 0 {
 				return fmt.Errorf("plugin %s: scraper %q entity map for kind %q max lookups must not be negative", bundle.ID, scraper.ID, entityMap.Kind)
@@ -2063,6 +2069,30 @@ func validateChildListing(child ChildListing, levels map[string]bool) error {
 	if err := validateJSONPath("ItemsPath", child.ItemsPath); err != nil {
 		return err
 	}
+	if child.GroupsPath != "" {
+		if err := validateJSONPath("GroupsPath", child.GroupsPath); err != nil {
+			return err
+		}
+	}
+	if child.GroupSequence != "" {
+		switch {
+		case child.GroupsPath == "":
+			return errors.New("listing GroupSequence requires a GroupsPath")
+		case child.Sequence != "":
+			return errors.New("listing GroupSequence and Sequence are mutually exclusive")
+		}
+	}
+	if len(child.Detail) > MaxChildDetails {
+		return fmt.Errorf("listing declares %d Detail paths, more than the limit of %d", len(child.Detail), MaxChildDetails)
+	}
+	for _, detail := range child.Detail {
+		if err := validateNonListPath("Detail", detail); err != nil {
+			return err
+		}
+		if err := validateJSONPath("Detail", detail); err != nil {
+			return err
+		}
+	}
 	for _, field := range []struct {
 		name, path string
 		optional   bool
@@ -2070,6 +2100,7 @@ func validateChildListing(child ChildListing, levels map[string]bool) error {
 		{"Key", child.Key, false},
 		{"Label", child.Label, false},
 		{"Sequence", child.Sequence, true},
+		{"GroupSequence", child.GroupSequence, true},
 		{"Index", child.Index, true},
 		{"Year", child.Year, true},
 		{"Artwork", child.Artwork, true},
@@ -2115,9 +2146,19 @@ func validateScraperResponsePaths(scraper ScraperSpec) error {
 	)
 }
 
+// rootElementPath reports whether a non-container map's Path is "$": the
+// lookup document root as one element, the one list-syntax Path a map may use.
+func rootElementPath(entityMap EntityMap) bool {
+	return !entityMap.Container && strings.TrimSpace(entityMap.Path) == "$"
+}
+
 func validateEntityMapResponsePaths(entityMap EntityMap) error {
+	path := entityMap.Path
+	if rootElementPath(entityMap) {
+		path = ""
+	}
 	for _, field := range []struct{ name, path string }{
-		{"Path", entityMap.Path},
+		{"Path", path},
 		{"NamePath", entityMap.NamePath},
 		{"ArtworkPath", entityMap.ArtworkPath},
 		{"ParentNamePath", entityMap.ParentNamePath},
@@ -2237,6 +2278,14 @@ func validateScraperTemplatePlaceholders(pluginID ID, scraper ScraperSpec, confi
 		}
 		if strings.Contains(template.value, "{query.lucene}") && template.name != "search" {
 			return fmt.Errorf("plugin %s: scraper %q %s template uses {query.lucene} outside SearchTemplate", pluginID, scraper.ID, template.name)
+		}
+		if template.childLevel == 0 && strings.Contains(template.value, "{parent}") {
+			if template.name != "lookup" && template.name != "item lookup" {
+				return fmt.Errorf("plugin %s: scraper %q %s template uses {parent} outside LookupTemplate and ItemLookupTemplate", pluginID, scraper.ID, template.name)
+			}
+			if len(scraper.Children) < 2 {
+				return fmt.Errorf("plugin %s: scraper %q %s template uses {parent}, which needs at least two child levels", pluginID, scraper.ID, template.name)
+			}
 		}
 		if template.childLevel > 0 {
 			if err := validateChildListPlaceholders(template.value, template.childLevel); err != nil {
@@ -2637,6 +2686,8 @@ func validateContainerEntityMap(entityMap EntityMap, containerKinds map[string]b
 		return fmt.Errorf("container entity map for kind %q must not declare relation attributes", entityMap.Kind)
 	case len(entityMap.ElementFilter) != 0:
 		return fmt.Errorf("container entity map for kind %q must not declare an element filter", entityMap.Kind)
+	case len(entityMap.KindRelations) != 0:
+		return fmt.Errorf("container entity map for kind %q must not declare kind relations", entityMap.Kind)
 	case entityMap.NamePath != "":
 		return fmt.Errorf("container entity map for kind %q must not declare a name path", entityMap.Kind)
 	case strings.TrimSpace(entityMap.ArtworkPath) == "" && len(entityMap.FieldMap) == 0 && len(entityMap.ArtworkMap) == 0 && entityMap.TitlePath == "":
@@ -2647,15 +2698,15 @@ func validateContainerEntityMap(entityMap EntityMap, containerKinds map[string]b
 
 // validateContainerMapExtras checks the Container-only EntityMap fields:
 // ArtworkMap slots are core artwork slots with non-blank paths and do not
-// repeat ArtworkPath's poster; TitlePath is non-blank; each ContainerRelations
-// key is a relation Kind declares toward an Entity kind, and its value is the
-// Relation of a non-container map of that kind in the same scraper.
+// repeat ArtworkPath's poster; TitlePath is non-blank; ContainerRelations
+// links resolve to sibling maps (validateSiblingRelations). A non-container
+// map declares none of them; its KindRelations resolve the same way.
 func validateContainerMapExtras(bundle Bundle, scraper ScraperSpec, entityMap EntityMap) error {
 	if !entityMap.Container {
 		if len(entityMap.ArtworkMap) != 0 || entityMap.TitlePath != "" || len(entityMap.ContainerRelations) != 0 {
 			return fmt.Errorf("entity map for kind %q declares an artwork map, title path or container relations without being a container map", entityMap.Kind)
 		}
-		return nil
+		return validateSiblingRelations(bundle, scraper, entityMap.Kind, entityMap.KindRelations, fmt.Sprintf("entity map for kind %q", entityMap.Kind))
 	}
 	for _, slot := range slices.Sorted(maps.Keys(entityMap.ArtworkMap)) {
 		if !slices.Contains(ArtworkSlots(), slot) {
@@ -2671,32 +2722,41 @@ func validateContainerMapExtras(bundle Bundle, scraper ScraperSpec, entityMap En
 	if entityMap.TitlePath != "" && strings.TrimSpace(entityMap.TitlePath) == "" {
 		return fmt.Errorf("container entity map for kind %q has a blank title path", entityMap.Kind)
 	}
+	return validateSiblingRelations(bundle, scraper, entityMap.Kind, entityMap.ContainerRelations, fmt.Sprintf("container entity map for kind %q", entityMap.Kind))
+}
+
+// validateSiblingRelations checks ContainerRelations and KindRelations links:
+// each key is a relation kind declares toward an Entity kind, and its value is
+// the Relation of a non-container map of that kind in the same scraper that no
+// non-container map of another kind also declares, so the host can match the
+// sibling by Relation alone. who names the declaring map in errors.
+func validateSiblingRelations(bundle Bundle, scraper ScraperSpec, kind string, links map[string]string, who string) error {
 	toKinds := map[string]string{}
-	for _, kind := range bundle.EntityKinds {
-		if kind.Name != entityMap.Kind {
+	for _, declared := range bundle.EntityKinds {
+		if declared.Name != kind {
 			continue
 		}
-		for _, relation := range kind.Relations {
+		for _, relation := range declared.Relations {
 			if relation.ToKind != MediaKindName {
 				toKinds[relation.Name] = relation.ToKind
 			}
 		}
 	}
-	for _, name := range slices.Sorted(maps.Keys(entityMap.ContainerRelations)) {
+	for _, name := range slices.Sorted(maps.Keys(links)) {
 		toKind, declared := toKinds[name]
 		if !declared {
-			return fmt.Errorf("container entity map for kind %q links relation %q that the kind does not declare toward an entity kind", entityMap.Kind, name)
+			return fmt.Errorf("%s links relation %q that the kind does not declare toward an entity kind", who, name)
 		}
-		sibling := entityMap.ContainerRelations[name]
+		sibling := links[name]
 		if !slices.ContainsFunc(scraper.EntityMaps, func(other EntityMap) bool {
 			return !other.Container && other.Kind == toKind && other.Relation == sibling
 		}) {
-			return fmt.Errorf("container entity map for kind %q relation %q names %q, which no %q entity map in the scraper declares", entityMap.Kind, name, sibling, toKind)
+			return fmt.Errorf("%s relation %q names %q, which no %q entity map in the scraper declares", who, name, sibling, toKind)
 		}
 		if slices.ContainsFunc(scraper.EntityMaps, func(other EntityMap) bool {
 			return !other.Container && other.Kind != toKind && other.Relation == sibling
 		}) {
-			return fmt.Errorf("container entity map for kind %q relation %q names %q, which an entity map of a kind other than %q also declares", entityMap.Kind, name, sibling, toKind)
+			return fmt.Errorf("%s relation %q names %q, which an entity map of a kind other than %q also declares", who, name, sibling, toKind)
 		}
 	}
 	return nil

@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.7.7
+
+- Module patch: `const Version` stays `"0.7.1"`; the change is additive and
+  source-compatible (CORE-3814). Plugin ceilings do not move.
+- Adds `ChildListing.GroupsPath`: a CandidatesPath-dialect path to an array of
+  groups; `ItemsPath` then resolves inside each group and rows flatten in group
+  order, then item order, with `MaxItems` capping the total (a release's tracks
+  across its media).
+- Adds `ChildListing.GroupSequence`: a group-relative path whose scalar becomes
+  the `Sequence` of every row in the group. Requires `GroupsPath`; excludes
+  `Sequence`.
+- Adds `ChildListing.Detail` and `MaxChildDetails` (4): row-relative paths whose
+  resolved non-blank scalars become the row's detail strings in declaration
+  order ("country", "media.0.format", "release-group.primary-type").
+- `ScraperSpec.LookupTemplate` and `ItemLookupTemplate` may use `{parent}`, the
+  Key of the row chosen at the penultimate child level, on a scraper with at
+  least two `Children` levels; such a scraper is manual-only. `{parent}` is
+  rejected in `SearchTemplate`, `LookupByIDTemplate` and
+  `EntityMap.LookupTemplate`.
+- FieldMap, ArtworkMap, ItemFieldMap and ItemArtworkMap paths may name
+  `{sequence}`, `{index}` and `{parent}` inside predicates
+  (`media[position={sequence}].tracks[position={index}].title`); an unknown
+  value leaves the path unresolved.
+- `EntityMap.Path` may be `"$"` on a non-container map: the lookup document
+  root as one element, with `NamePath` required.
+- Adds `EntityMap.KindRelations` (non-container maps only): links the Entities
+  a map hydrates to those a sibling non-container map hydrates, checked exactly
+  as `ContainerRelations`, so an album map links its album to the release's
+  credited artists. Hosts that predate these fields ignore them.
+
 ## v0.7.6
 
 - Module patch: `const Version` stays `"0.7.1"`; the change is additive and

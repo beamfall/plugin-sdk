@@ -79,3 +79,93 @@ func TestValidateBundleContainerMapExtras(t *testing.T) {
 		})
 	}
 }
+
+// releaseEntityBundle is scraperBundle with an album kind (a Media relation
+// and an album-artist relation) and an artist kind, so an album map at the
+// document root can link the artists a sibling map hydrates.
+func releaseEntityBundle() Bundle {
+	bundle := scraperBundle()
+	bundle.EntityKinds = append(bundle.EntityKinds,
+		EntityKind{Name: "album", Archetype: "category", Relations: []RelationSpec{
+			{Name: "album-track", ToKind: MediaKindName},
+			{Name: "album-artist", ToKind: "artist"},
+		}},
+		EntityKind{Name: "artist", Archetype: "person", Relations: []RelationSpec{{Name: "artist-credit", ToKind: MediaKindName}}},
+	)
+	return bundle
+}
+
+// TestValidateBundleKindRelationsAndRootPath: a non-container map at Path "$"
+// with a NamePath and KindRelations resolving to a sibling map validates; "$"
+// without a NamePath or on a container map, kind relations that are
+// undeclared, Media-targeted, unmatched or shared with another kind, kind
+// relations on a container map, and {parent} in an entity map lookup are
+// rejected.
+func TestValidateBundleKindRelationsAndRootPath(t *testing.T) {
+	artistMap := EntityMap{Kind: "artist", Relation: "artist-credit", Path: "artist-credit", NamePath: "artist.name"}
+	albumMap := EntityMap{
+		Kind: "album", Relation: "album-track", Path: "$", NamePath: "title",
+		KindRelations: map[string]string{"album-artist": "artist-credit"},
+	}
+	valid := releaseEntityBundle()
+	valid.Scrapers[0].EntityMaps = []EntityMap{artistMap, albumMap}
+	if err := ValidateBundle(valid); err != nil {
+		t.Fatalf("ValidateBundle rejected a valid album map: %v", err)
+	}
+	trimmed := releaseEntityBundle()
+	rootOnly := albumMap
+	rootOnly.Path, rootOnly.KindRelations = " $ ", nil
+	trimmed.Scrapers[0].EntityMaps = []EntityMap{rootOnly}
+	if err := ValidateBundle(trimmed); err != nil {
+		t.Fatalf("ValidateBundle rejected a root-element map without kind relations: %v", err)
+	}
+
+	cases := map[string]struct {
+		mutate func(*Bundle, *EntityMap)
+		want   string
+	}{
+		"root path without name path": {func(_ *Bundle, m *EntityMap) { m.NamePath = " " }, `with path "$" requires a name path`},
+		"other list syntax path":      {func(_ *Bundle, m *EntityMap) { m.Path = "$[?status=Official]" }, "allowed only in CandidatesPath and ItemsPath"},
+		"undeclared kind relation": {func(_ *Bundle, m *EntityMap) { m.KindRelations = map[string]string{"nope": "artist-credit"} },
+			`entity map for kind "album" links relation "nope" that the kind does not declare toward an entity kind`},
+		"media kind relation": {func(_ *Bundle, m *EntityMap) { m.KindRelations = map[string]string{"album-track": "artist-credit"} },
+			"does not declare toward an entity kind"},
+		"no sibling map": {func(_ *Bundle, m *EntityMap) { m.KindRelations["album-artist"] = "other" },
+			`which no "artist" entity map in the scraper declares`},
+		"shared sibling relation": {func(b *Bundle, _ *EntityMap) {
+			b.EntityKinds[0].Relations = append(b.EntityKinds[0].Relations, RelationSpec{Name: "artist-credit", ToKind: MediaKindName})
+			b.Scrapers[0].EntityMaps = append(b.Scrapers[0].EntityMaps, EntityMap{Kind: "genre", Relation: "artist-credit", Path: "genres"})
+		}, `which an entity map of a kind other than "artist" also declares`},
+		"entity lookup parent": {func(_ *Bundle, m *EntityMap) {
+			m.LookupTemplate, m.LookupIDPath, m.MaxLookups = "/release/{id}?medium={parent}", "id", 1
+		}, "reference lookup template uses {parent} outside LookupTemplate and ItemLookupTemplate"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			bundle := releaseEntityBundle()
+			entityMap := albumMap
+			entityMap.KindRelations = maps.Clone(albumMap.KindRelations)
+			bundle.Scrapers[0].EntityMaps = []EntityMap{artistMap}
+			tc.mutate(&bundle, &entityMap)
+			bundle.Scrapers[0].EntityMaps = append(bundle.Scrapers[0].EntityMaps, entityMap)
+			err := ValidateBundle(bundle)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("ValidateBundle = %v, want an error containing %q", err, tc.want)
+			}
+		})
+	}
+
+	containerRoot := containerExtrasBundle()
+	containerRoot.Scrapers[0].EntityMaps = []EntityMap{{Kind: "series", Container: true, Path: "$", TitlePath: "name"}}
+	if err := ValidateBundle(containerRoot); err == nil || !strings.Contains(err.Error(), "allowed only in CandidatesPath and ItemsPath") {
+		t.Fatalf("ValidateBundle = %v, want a container map at \"$\" rejected", err)
+	}
+	containerKindRelations := containerExtrasBundle()
+	containerKindRelations.Scrapers[0].EntityMaps = []EntityMap{
+		{Kind: "genre", Relation: "genres", Path: "genres", NamePath: "name"},
+		{Kind: "series", Container: true, TitlePath: "name", KindRelations: map[string]string{"in-genre": "genres"}},
+	}
+	if err := ValidateBundle(containerKindRelations); err == nil || !strings.Contains(err.Error(), "must not declare kind relations") {
+		t.Fatalf("ValidateBundle = %v, want kind relations on a container map rejected", err)
+	}
+}

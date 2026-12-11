@@ -53,6 +53,16 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.7.7: release-aware child apply
+
+The `v0.7.7` patch (CORE-3814) is a module patch that leaves `const Version`
+at `0.7.1`. It adds `ChildListing.GroupsPath`, `GroupSequence` and `Detail`,
+`MaxChildDetails` and `EntityMap.KindRelations`, lets lookup templates and
+Media map predicates name `{parent}`, and accepts `"$"` as a non-container
+`EntityMap.Path`. A bundle that uses none of them serializes and validates
+exactly as under `v0.7.6`, so no plugin ceiling moves; a plugin that adopts
+them pins `v0.7.7`, after core pins it.
+
 ## v0.7.6: plugin-named Media sorts
 
 The `v0.7.6` patch (CORE-3812) is a module patch that leaves `const Version`

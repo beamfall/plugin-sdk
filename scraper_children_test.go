@@ -3,6 +3,7 @@ package sdk
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/beamfall/plugin-sdk/internal/jsonpath"
@@ -229,5 +230,145 @@ func TestValidChildKeySegment(t *testing.T) {
 		if got := ValidChildKeySegment(tc.key); got != tc.want {
 			t.Errorf("ValidChildKeySegment(%q) = %t, want %t", tc.key, got, tc.want)
 		}
+	}
+}
+
+// releaseChildren is a MusicBrainz-shaped walk: release groups, the releases
+// in the chosen group (told apart by detail paths), and the chosen release's
+// tracks flattened across its media.
+func releaseChildren() []ChildListing {
+	return []ChildListing{
+		{Level: "release-group", ListTemplate: "/release-group?artist={id}", ItemsPath: "release-groups", Key: "id", Label: "title"},
+		{Level: "release", ListTemplate: "/release?release-group={parent}", ItemsPath: "releases", Key: "id", Label: "title",
+			Detail: []string{"country", "media.0.format", "release-group.primary-type", "names[language=en].text"}},
+		{Level: "track", ListTemplate: "/release/{parent}?inc=recordings", GroupsPath: "media", GroupSequence: "position",
+			ItemsPath: "tracks", Key: "recording.id", Label: "title", Index: "position", MaxItems: 500},
+	}
+}
+
+// TestValidateBundleReleaseAwareChildApply: grouped listings with a group
+// sequence, row details, a {parent} lookup on a scraper with two or more
+// levels and ordinal predicate values in every Media map are accepted.
+func TestValidateBundleReleaseAwareChildApply(t *testing.T) {
+	cases := map[string]func(*ScraperSpec){
+		"grouped listing and details": func(*ScraperSpec) {},
+		"groups without group sequence": func(s *ScraperSpec) {
+			s.Children[2].GroupSequence = ""
+			s.Children[2].Sequence = "medium"
+		},
+		"filter-all groups path": func(s *ScraperSpec) { s.Children[2].GroupsPath = "media[?format=CD]" },
+		"lookup names the chosen release": func(s *ScraperSpec) {
+			s.LookupTemplate = "/recording/{id}?release={parent}"
+		},
+		"item lookup names the chosen release": func(s *ScraperSpec) {
+			s.ItemLookupTemplate = "/release/{parent}?recording={id}"
+			s.ItemFieldMap = map[string]string{"title": "media[position={sequence}].tracks[position={index}].title"}
+			s.ItemArtworkMap = map[string]string{"poster": "images[release={parent}].image"}
+		},
+		"two levels suffice": func(s *ScraperSpec) {
+			s.Children = s.Children[1:]
+			s.Children[0].ListTemplate = "/release?artist={id}"
+			s.LookupTemplate = "/recording/{id}?release={parent}"
+		},
+		"ordinal predicates in media maps": func(s *ScraperSpec) {
+			s.FieldMap = map[string]string{"title": "media[position={sequence}].tracks[position={index}].title"}
+			s.ArtworkMap = map[string]string{"poster": "releases[id={parent}].cover"}
+		},
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			bundle := childListingBundle(releaseChildren()...)
+			mutate(&bundle.Scrapers[0])
+			if err := ValidateBundle(bundle); err != nil {
+				t.Fatalf("ValidateBundle rejected a valid declaration: %v", err)
+			}
+		})
+	}
+}
+
+// TestValidateBundleRejectsReleaseAwareChildApply: malformed groups, orphaned
+// or conflicting group sequences, too many or malformed details, and {parent}
+// where the scraper cannot supply it are rejected.
+func TestValidateBundleRejectsReleaseAwareChildApply(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*ScraperSpec)
+		want   []string
+	}{
+		{"malformed groups path", func(s *ScraperSpec) { s.Children[2].GroupsPath = "media..discs" },
+			[]string{"child level 3", "GroupsPath must be a non-empty JSON path"}},
+		{"non-terminal filter-all groups path", func(s *ScraperSpec) { s.Children[2].GroupsPath = "media[?format=CD].discs" },
+			[]string{"child level 3", "GroupsPath must be a non-empty JSON path"}},
+		{"group sequence without groups", func(s *ScraperSpec) { s.Children[2].GroupsPath = "" },
+			[]string{"child level 3", "GroupSequence requires a GroupsPath"}},
+		{"group sequence with sequence", func(s *ScraperSpec) { s.Children[2].Sequence = "medium" },
+			[]string{"child level 3", "GroupSequence and Sequence are mutually exclusive"}},
+		{"list-syntax group sequence", func(s *ScraperSpec) { s.Children[2].GroupSequence = "$" },
+			[]string{"child level 3", "GroupSequence path", "allowed only in CandidatesPath and ItemsPath"}},
+		{"malformed group sequence", func(s *ScraperSpec) { s.Children[2].GroupSequence = "data..position" },
+			[]string{"child level 3", "GroupSequence must be a non-empty JSON path"}},
+		{"too many details", func(s *ScraperSpec) { s.Children[1].Detail = append(s.Children[1].Detail, "barcode") },
+			[]string{"child level 2", "5 Detail paths, more than the limit of 4"}},
+		{"blank detail", func(s *ScraperSpec) { s.Children[1].Detail = []string{"country", " "} },
+			[]string{"child level 2", "Detail must be a non-empty JSON path"}},
+		{"malformed detail", func(s *ScraperSpec) { s.Children[1].Detail = []string{"media[format"} },
+			[]string{"child level 2", "Detail must be a non-empty JSON path"}},
+		{"list-syntax detail", func(s *ScraperSpec) { s.Children[1].Detail = []string{"media[?format=CD]"} },
+			[]string{"child level 2", "Detail path", "allowed only in CandidatesPath and ItemsPath"}},
+		{"lookup parent with one level", func(s *ScraperSpec) {
+			s.Children = s.Children[:1]
+			s.LookupTemplate = "/recording/{id}?release={parent}"
+		}, []string{"lookup template uses {parent}, which needs at least two child levels"}},
+		{"lookup parent without levels", func(s *ScraperSpec) {
+			s.Children = nil
+			s.LookupTemplate = "/recording/{id}?release={parent}"
+		}, []string{"lookup template uses {parent}, which needs at least two child levels"}},
+		{"item lookup parent with one level", func(s *ScraperSpec) {
+			s.Children = s.Children[:1]
+			s.ItemLookupTemplate = "/release/{parent}?recording={id}"
+			s.ItemFieldMap = map[string]string{"title": "title"}
+		}, []string{"item lookup template uses {parent}, which needs at least two child levels"}},
+		{"search parent", func(s *ScraperSpec) { s.SearchTemplate = "/search?query={query}&release={parent}" },
+			[]string{"search template uses {parent} outside LookupTemplate and ItemLookupTemplate"}},
+		{"lookup-by-ID parent", func(s *ScraperSpec) {
+			s.LookupByIDTemplate = map[string]string{"musicbrainz-recording": "/recording/{id}?release={parent}"}
+		}, []string{`lookup-by-ID["musicbrainz-recording"] template uses {parent} outside LookupTemplate and ItemLookupTemplate`}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			bundle := childListingBundle(releaseChildren()...)
+			tc.mutate(&bundle.Scrapers[0])
+			for _, want := range tc.want {
+				wantBundleError(t, bundle, want)
+			}
+		})
+	}
+}
+
+// TestScraperChildListingNewFieldsJSON: the grouped-listing and detail fields
+// are omitted when unset and keep their names when declared.
+func TestScraperChildListingNewFieldsJSON(t *testing.T) {
+	plain, err := json.Marshal(ChildListing{Level: "item", ListTemplate: "/list/{id}", ItemsPath: "items", Key: "id", Label: "name"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"Level":"item","ListTemplate":"/list/{id}","ItemsPath":"items","Key":"id","Label":"name"}`; string(plain) != want {
+		t.Errorf("ChildListing JSON = %s, want %s", plain, want)
+	}
+	declared, err := json.Marshal(releaseChildren()[2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fragment := range []string{`"GroupsPath":"media"`, `"GroupSequence":"position"`} {
+		if !strings.Contains(string(declared), fragment) {
+			t.Errorf("ChildListing JSON = %s, want it to contain %s", declared, fragment)
+		}
+	}
+	detailed, err := json.Marshal(releaseChildren()[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(detailed), `"Detail":["country","media.0.format","release-group.primary-type","names[language=en].text"]`) {
+		t.Errorf("ChildListing JSON = %s, want its Detail list in declaration order", detailed)
 	}
 }
