@@ -1788,6 +1788,17 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.7.9: signed library type listings in the catalog index
+
+The `v0.7.9` patch (CORE-4273) is a module patch that leaves `const Version`
+at `0.7.1`. It adds `catalogindex.Entry.LibraryTypes`, `LibraryTypeEntry`,
+`LibraryTypesFromBundle` and `ValidateLibraryTypeListings`, and moves
+`catalogindex.SchemaVersion` to 3 while `ParseAndVerify` still accepts schema
+version 2. Bundles serialize and validate exactly as under `v0.7.8`, so no
+plugin ceiling moves. Verifiers from `v0.7.8` and earlier reject a schema 3
+document, so a catalog producer keeps signing schema 2 until every consumer it
+serves pins `v0.7.9`; core pins `v0.7.9` first.
+
 ## v0.7.8: entity enrichment, client auth and setup credentials
 
 The `v0.7.8` patch (CORE-3243, CORE-4191, CORE-4265, CORE-4276) is a module

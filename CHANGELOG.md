@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## v0.7.9
 
+- Module patch: `const Version` stays `"0.7.1"`; the changes are additive and
+  source-compatible (CORE-4273). Plugin ceilings do not move.
 - `catalogindex` schema version 3 (CORE-4273, ADR-0248 D3): `Entry.LibraryTypes`
   (`[]LibraryTypeEntry`, JSON `library_types`, omitted when empty) lists each
   library type a release declares: `id`, `display_name`, `description`,
