@@ -76,7 +76,7 @@ if [ "$siblings" != "$want" ]; then
 fi
 
 constant="$(grep -E '^const Version = ' bundle.go)"
-if ! printf '%s\n' "$out" | grep -q -F "constant	plugin-sdk	bundle.go:"; then
+if ! grep -q -F "constant	plugin-sdk	bundle.go:" <<<"$out"; then
   echo "missing the SDK's own Version constant ($constant)" >&2
   exit 1
 fi
