@@ -2,8 +2,8 @@
   {
     "consumerID": "adult",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "1a3dcb47b5d593bd8001061a027854ebbc593ad8",
-    "consumerDigest": "sha256:f6b5485ea2ed9980b2b0e18e28c6a528e2b7475b1323cc100ee0f417d38a11c3",
+    "consumerRevision": "ee6bed2d83eaf072504692b8b44771060271b17c",
+    "consumerDigest": "sha256:35a5193330aec343f4d54d4145fd584868ddcfcce383094c6917e716cf848c40",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
@@ -12,8 +12,8 @@
   {
     "consumerID": "audiobook",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "be5bc404b2e1414e8d6040ae74a7e00cedd1c5bc",
-    "consumerDigest": "sha256:4f76ab6b0e16abbab29b0421d77ee033483367457acb4c89b73cb73358db5d39",
+    "consumerRevision": "e4ba7139fac401e9961b5ae7ade348c794f6278d",
+    "consumerDigest": "sha256:61f0c6474fbfffb4f708cace43c82f5e4f5911006a9cab406f59a59f993a9406",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
@@ -32,8 +32,8 @@
   {
     "consumerID": "filmtv",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "d3f3b50273a3d4d9c13b24e73a670d24cb38af26",
-    "consumerDigest": "sha256:6a12a77b7c387d34dbb336ea3f61ee95d6b059c44b42ba1f5de8b0476067e9c8",
+    "consumerRevision": "6c94436d38e1078f8e5084c2c686b41a4e19c967",
+    "consumerDigest": "sha256:0430e04b93e6ea05b3245c948d148f7e78b15c001f51d5420bd9108de524c965",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
@@ -62,8 +62,8 @@
   {
     "consumerID": "music",
     "consumerVersion": "0.1.5",
-    "consumerRevision": "8577f8efa6f3a48b66cb2d9aa852eb60c6dce623",
-    "consumerDigest": "sha256:90588b91a7ee026722c90d492fed216bec3b76f52be1f7f938fe5507b9052b5a",
+    "consumerRevision": "21d8a384c87c2044bc39f4bff87da0be5b8164df",
+    "consumerDigest": "sha256:cf171f697ce00ee17c80f78bcf3677cb6ba3983d57141ad0f24388f113485580",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
