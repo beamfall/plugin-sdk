@@ -148,3 +148,32 @@ type FilterOption struct {
 	Value string
 	Label LocaleString
 }
+
+const (
+	// MaxHomeRows bounds the Home row candidates one bundle may declare.
+	MaxHomeRows = 8
+	// MaxSuggestedHomeRows bounds how many of a bundle's Home rows may be
+	// Suggested.
+	MaxSuggestedHomeRows = 2
+)
+
+var homeRowKinds = []string{"shelf", "grid", "list"}
+
+// HomeRowKinds returns the Section kinds a Home row may use: the subset of
+// SectionKinds that renders as one row of items.
+func HomeRowKinds() []string { return copySlice(homeRowKinds) }
+
+// HomeRowSpec is one Home row candidate (ADR-0251 §3.4): an existing
+// SectionSpec restricted to the HomeRowKinds, plus a Suggested flag. It adds
+// no Section kind, Source kind or card style. The host keys the row as
+// "plugin.<pluginID>.<ID>" and scopes its Source to the plugin's own Library
+// kind; a row never reads another plugin's content or another Library. Only
+// the Suggested rows of first-party plugins join the default Home; every other
+// row appears in the row catalog until a user or Manager adds it. A plugin
+// update that drops a row ID behaves like an uninstalled source.
+type HomeRowSpec struct {
+	SectionSpec
+	// Suggested asks the host to place this row on the default Home. It takes
+	// effect only for first-party plugins.
+	Suggested bool `json:",omitempty"`
+}

@@ -26,6 +26,16 @@ Host bounds for composable plugin extension declarations. Core and operator poli
 
 ```go
 const (
+	// MaxHomeRows bounds the Home row candidates one bundle may declare.
+	MaxHomeRows = 8
+	// MaxSuggestedHomeRows bounds how many of a bundle's Home rows may be
+	// Suggested.
+	MaxSuggestedHomeRows = 2
+)
+```
+
+```go
+const (
 	// LibraryGroupLocal is content in folders on the server.
 	LibraryGroupLocal = "local"
 	// LibraryGroupRemote is content from the internet or a provider.
@@ -539,6 +549,14 @@ func GridSortKeys() []string
 ```
 
 GridSortKeys returns the fixed sort keys a grid can declare.
+
+## func HomeRowKinds
+
+```go
+func HomeRowKinds() []string
+```
+
+HomeRowKinds returns the Section kinds a Home row may use: the subset of SectionKinds that renders as one row of items.
 
 ## func ImportCategories
 
@@ -1311,7 +1329,11 @@ type Bundle struct {
 	// Layouts are the bundle's declarative Layouts: exactly one "browse"
 	// (the home Layout for plugin-bound Libraries) plus any number of
 	// "detail" Layouts, addressable by stable ID for entity detail views.
-	Layouts  []LayoutSpec
+	Layouts []LayoutSpec
+	// HomeRows declares up to MaxHomeRows Home row candidates, at most
+	// MaxSuggestedHomeRows of them Suggested (ADR-0251 §3.4). Empty declares
+	// none; hosts that predate the field ignore it.
+	HomeRows []HomeRowSpec `json:",omitempty"`
 	Scrapers []ScraperSpec
 	// EmbeddedTagHints maps exact, non-blank ParseProbe.Tags names to distinct
 	// plugin-chosen hint keys (ValidHintKey), with at most 16 mappings. The
@@ -2189,6 +2211,19 @@ type GeneratedOutputSpec struct {
 ```
 
 GeneratedOutputSpec declares one named output and the exact media types a worker may return for it.
+
+## type HomeRowSpec
+
+```go
+type HomeRowSpec struct {
+	SectionSpec
+	// Suggested asks the host to place this row on the default Home. It takes
+	// effect only for first-party plugins.
+	Suggested bool `json:",omitempty"`
+}
+```
+
+HomeRowSpec is one Home row candidate (ADR-0251 §3.4): an existing SectionSpec restricted to the HomeRowKinds, plus a Suggested flag. It adds no Section kind, Source kind or card style. The host keys the row as "plugin.\<pluginID>.\<ID>" and scopes its Source to the plugin's own Library kind; a row never reads another plugin's content or another Library. Only the Suggested rows of first-party plugins join the default Home; every other row appears in the row catalog until a user or Manager adds it. A plugin update that drops a row ID behaves like an uninstalled source.
 
 ## type ID
 

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Adds `Bundle.HomeRows` (`[]HomeRowSpec`): Home row candidates from the
+  existing Section and Source vocabularies (ADR-0251 §3.4, CORE-4191). A
+  `HomeRowSpec` is a `SectionSpec` of kind `shelf`, `grid` or `list` plus
+  `Suggested`. At most 8 rows (`MaxHomeRows`), at most 2 Suggested
+  (`MaxSuggestedHomeRows`), slug IDs unique within the plugin, a required
+  locale-map title, Section rules unchanged, and no `entity-media` Source
+  (Home has no entity context). The host scopes each row to the plugin's own
+  Library kind. Bundles without `HomeRows` validate and serialize unchanged.
 - Adds the `subscription-new` Source kind: new entries of the
   Subscriptions the Profile follows, Profile-scoped, no parameters. Core
   already evaluates it (CORE-2958); this lets plugins declare it (CORE-3243).

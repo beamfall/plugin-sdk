@@ -486,6 +486,92 @@ func ValidateBundle(bundle Bundle) error {
 		creditRoles[role.ID] = true
 	}
 
+	validateSection := func(section SectionSpec) error {
+		if !slices.Contains(SectionKinds(), section.Kind) {
+			return fmt.Errorf("plugin %s: section %q uses unknown kind %q", bundle.ID, section.ID, section.Kind)
+		}
+		if err := validateGridSettings(section, creditRoles); err != nil {
+			return fmt.Errorf("plugin %s: section %q: %w", bundle.ID, section.ID, err)
+		}
+		if err := validateLocaleString(section.Title); err != nil {
+			return fmt.Errorf("plugin %s: section %q title: %w", bundle.ID, section.ID, err)
+		}
+		if err := validateLocaleString(section.Subtitle); err != nil {
+			return fmt.Errorf("plugin %s: section %q subtitle: %w", bundle.ID, section.ID, err)
+		}
+		if section.CardStyle != "" && !slices.Contains(CardStyles(), section.CardStyle) {
+			return fmt.Errorf("plugin %s: section %q uses unknown card style %q", bundle.ID, section.ID, section.CardStyle)
+		}
+		if section.Limit < 0 || section.Limit > 100 {
+			return fmt.Errorf("plugin %s: section %q limit %d must be in [0, 100]", bundle.ID, section.ID, section.Limit)
+		}
+		if section.ArtworkSlot != "" && !slices.Contains(ArtworkSlots(), section.ArtworkSlot) {
+			return fmt.Errorf("plugin %s: section %q uses unknown artwork slot %q", bundle.ID, section.ID, section.ArtworkSlot)
+		}
+		if err := validateSource(section.Source); err != nil {
+			return fmt.Errorf("plugin %s: section %q: %w", bundle.ID, section.ID, err)
+		}
+		sourceArchetype := kindArchetypes[section.Source.EntityKind]
+		if section.Source.EntityKind != "" && sourceArchetype == "" {
+			return fmt.Errorf("plugin %s: section %q lists undeclared entity kind %q", bundle.ID, section.ID, section.Source.EntityKind)
+		}
+		if role := section.Source.CreditRole; role != "" {
+			if sourceArchetype != "person" {
+				return fmt.Errorf("plugin %s: section %q: a credit role filter requires a person entity kind", bundle.ID, section.ID)
+			}
+			if !creditRoles[role] {
+				return fmt.Errorf("plugin %s: section %q filters by undeclared credit role %q", bundle.ID, section.ID, role)
+			}
+		}
+		for field, value := range section.Source.FieldFilters {
+			fieldType, declared := mediaFields[field]
+			if !declared {
+				return fmt.Errorf("plugin %s: section %q filters undeclared media field %q", bundle.ID, section.ID, field)
+			}
+			if err := validateFieldFilterValue(fieldType, value); err != nil {
+				return fmt.Errorf("plugin %s: section %q filters media field %q of type %q: %w", bundle.ID, section.ID, field, fieldType, err)
+			}
+		}
+		if filter := section.Source.EntityFilter; filter != nil && kindArchetypes[filter.Kind] == "" {
+			return fmt.Errorf("plugin %s: section %q entity filter names undeclared entity kind %q", bundle.ID, section.ID, filter.Kind)
+		}
+		if len(section.FilterOptions) > 0 && section.Kind != "filter-bar" {
+			return fmt.Errorf("plugin %s: section %q declares filter options on kind %q, only filter-bar sections take them", bundle.ID, section.ID, section.Kind)
+		}
+		if section.Kind == "playback-affordances" && len(section.PlaybackAffordances) == 0 {
+			return fmt.Errorf("plugin %s: section %q playback-affordances sections require playback affordances", bundle.ID, section.ID)
+		}
+		if len(section.PlaybackAffordances) > 0 && section.Kind != "playback-affordances" {
+			return fmt.Errorf("plugin %s: section %q declares playback affordances on kind %q, only playback-affordances sections take them", bundle.ID, section.ID, section.Kind)
+		}
+		seenAffordances := map[string]bool{}
+		for _, affordance := range section.PlaybackAffordances {
+			if !slices.Contains(PlaybackAffordances(), affordance) {
+				return fmt.Errorf("plugin %s: section %q playback affordance %q is not in {%s}", bundle.ID, section.ID, affordance, strings.Join(PlaybackAffordances(), ", "))
+			}
+			if seenAffordances[affordance] {
+				return fmt.Errorf("plugin %s: section %q duplicate playback affordance %q", bundle.ID, section.ID, affordance)
+			}
+			seenAffordances[affordance] = true
+		}
+		for _, option := range section.FilterOptions {
+			fieldType, declared := mediaFields[option.Field]
+			if !declared {
+				return fmt.Errorf("plugin %s: section %q filter option names undeclared media field %q", bundle.ID, section.ID, option.Field)
+			}
+			if fieldType != "text" {
+				return fmt.Errorf("plugin %s: section %q filter option names media field %q of type %q, only text fields can be filtered", bundle.ID, section.ID, option.Field, fieldType)
+			}
+			if strings.TrimSpace(option.Value) == "" {
+				return fmt.Errorf("plugin %s: section %q filter option on field %q requires a value", bundle.ID, section.ID, option.Field)
+			}
+			if err := validateLocaleString(option.Label); err != nil {
+				return fmt.Errorf("plugin %s: section %q filter option label: %w", bundle.ID, section.ID, err)
+			}
+		}
+		return nil
+	}
+
 	layoutIDs := map[string]bool{}
 	layoutArchetypes := map[string]bool{}
 	browseCount := 0
@@ -532,92 +618,17 @@ func ValidateBundle(bundle Bundle) error {
 				return fmt.Errorf("plugin %s: layout %q: duplicate section ID %q", bundle.ID, layout.ID, section.ID)
 			}
 			sectionIDs[section.ID] = true
-			if !slices.Contains(SectionKinds(), section.Kind) {
-				return fmt.Errorf("plugin %s: section %q uses unknown kind %q", bundle.ID, section.ID, section.Kind)
-			}
-			if err := validateGridSettings(section, creditRoles); err != nil {
-				return fmt.Errorf("plugin %s: section %q: %w", bundle.ID, section.ID, err)
-			}
-			if err := validateLocaleString(section.Title); err != nil {
-				return fmt.Errorf("plugin %s: section %q title: %w", bundle.ID, section.ID, err)
-			}
-			if err := validateLocaleString(section.Subtitle); err != nil {
-				return fmt.Errorf("plugin %s: section %q subtitle: %w", bundle.ID, section.ID, err)
-			}
-			if section.CardStyle != "" && !slices.Contains(CardStyles(), section.CardStyle) {
-				return fmt.Errorf("plugin %s: section %q uses unknown card style %q", bundle.ID, section.ID, section.CardStyle)
-			}
-			if section.Limit < 0 || section.Limit > 100 {
-				return fmt.Errorf("plugin %s: section %q limit %d must be in [0, 100]", bundle.ID, section.ID, section.Limit)
-			}
-			if section.ArtworkSlot != "" && !slices.Contains(ArtworkSlots(), section.ArtworkSlot) {
-				return fmt.Errorf("plugin %s: section %q uses unknown artwork slot %q", bundle.ID, section.ID, section.ArtworkSlot)
-			}
-			if err := validateSource(section.Source); err != nil {
-				return fmt.Errorf("plugin %s: section %q: %w", bundle.ID, section.ID, err)
-			}
-			sourceArchetype := kindArchetypes[section.Source.EntityKind]
-			if section.Source.EntityKind != "" && sourceArchetype == "" {
-				return fmt.Errorf("plugin %s: section %q lists undeclared entity kind %q", bundle.ID, section.ID, section.Source.EntityKind)
-			}
-			if role := section.Source.CreditRole; role != "" {
-				if sourceArchetype != "person" {
-					return fmt.Errorf("plugin %s: section %q: a credit role filter requires a person entity kind", bundle.ID, section.ID)
-				}
-				if !creditRoles[role] {
-					return fmt.Errorf("plugin %s: section %q filters by undeclared credit role %q", bundle.ID, section.ID, role)
-				}
-			}
-			for field, value := range section.Source.FieldFilters {
-				fieldType, declared := mediaFields[field]
-				if !declared {
-					return fmt.Errorf("plugin %s: section %q filters undeclared media field %q", bundle.ID, section.ID, field)
-				}
-				if err := validateFieldFilterValue(fieldType, value); err != nil {
-					return fmt.Errorf("plugin %s: section %q filters media field %q of type %q: %w", bundle.ID, section.ID, field, fieldType, err)
-				}
-			}
-			if filter := section.Source.EntityFilter; filter != nil && kindArchetypes[filter.Kind] == "" {
-				return fmt.Errorf("plugin %s: section %q entity filter names undeclared entity kind %q", bundle.ID, section.ID, filter.Kind)
-			}
-			if len(section.FilterOptions) > 0 && section.Kind != "filter-bar" {
-				return fmt.Errorf("plugin %s: section %q declares filter options on kind %q, only filter-bar sections take them", bundle.ID, section.ID, section.Kind)
-			}
-			if section.Kind == "playback-affordances" && len(section.PlaybackAffordances) == 0 {
-				return fmt.Errorf("plugin %s: section %q playback-affordances sections require playback affordances", bundle.ID, section.ID)
-			}
-			if len(section.PlaybackAffordances) > 0 && section.Kind != "playback-affordances" {
-				return fmt.Errorf("plugin %s: section %q declares playback affordances on kind %q, only playback-affordances sections take them", bundle.ID, section.ID, section.Kind)
-			}
-			seenAffordances := map[string]bool{}
-			for _, affordance := range section.PlaybackAffordances {
-				if !slices.Contains(PlaybackAffordances(), affordance) {
-					return fmt.Errorf("plugin %s: section %q playback affordance %q is not in {%s}", bundle.ID, section.ID, affordance, strings.Join(PlaybackAffordances(), ", "))
-				}
-				if seenAffordances[affordance] {
-					return fmt.Errorf("plugin %s: section %q duplicate playback affordance %q", bundle.ID, section.ID, affordance)
-				}
-				seenAffordances[affordance] = true
-			}
-			for _, option := range section.FilterOptions {
-				fieldType, declared := mediaFields[option.Field]
-				if !declared {
-					return fmt.Errorf("plugin %s: section %q filter option names undeclared media field %q", bundle.ID, section.ID, option.Field)
-				}
-				if fieldType != "text" {
-					return fmt.Errorf("plugin %s: section %q filter option names media field %q of type %q, only text fields can be filtered", bundle.ID, section.ID, option.Field, fieldType)
-				}
-				if strings.TrimSpace(option.Value) == "" {
-					return fmt.Errorf("plugin %s: section %q filter option on field %q requires a value", bundle.ID, section.ID, option.Field)
-				}
-				if err := validateLocaleString(option.Label); err != nil {
-					return fmt.Errorf("plugin %s: section %q filter option label: %w", bundle.ID, section.ID, err)
-				}
+			if err := validateSection(section); err != nil {
+				return err
 			}
 		}
 	}
 	if browseCount != 1 {
 		return fmt.Errorf("plugin %s: bundles declare exactly one browse layout, got %d", bundle.ID, browseCount)
+	}
+
+	if err := validateHomeRows(bundle, validateSection); err != nil {
+		return err
 	}
 
 	scraperIDs := map[string]bool{}
@@ -2758,6 +2769,45 @@ func validateSiblingRelations(bundle Bundle, scraper ScraperSpec, kind string, l
 		}) {
 			return fmt.Errorf("%s relation %q names %q, which an entity map of a kind other than %q also declares", who, name, sibling, toKind)
 		}
+	}
+	return nil
+}
+
+// validateHomeRows checks a bundle's Home row candidates against ADR-0251
+// §3.4. validateSection applies the shared Section rules, so a Home row
+// references only this bundle's declared kinds, fields and roles.
+func validateHomeRows(bundle Bundle, validateSection func(SectionSpec) error) error {
+	if len(bundle.HomeRows) > MaxHomeRows {
+		return fmt.Errorf("plugin %s: at most %d home rows may be declared, got %d", bundle.ID, MaxHomeRows, len(bundle.HomeRows))
+	}
+	ids := map[string]bool{}
+	suggested := 0
+	for _, row := range bundle.HomeRows {
+		if !bundleSlugPattern.MatchString(row.ID) {
+			return fmt.Errorf("plugin %s: home row ID %q must be a lowercase slug", bundle.ID, row.ID)
+		}
+		if ids[row.ID] {
+			return fmt.Errorf("plugin %s: duplicate home row ID %q", bundle.ID, row.ID)
+		}
+		ids[row.ID] = true
+		if !slices.Contains(HomeRowKinds(), row.Kind) {
+			return fmt.Errorf("plugin %s: home row %q kind %q is not in {%s}", bundle.ID, row.ID, row.Kind, strings.Join(HomeRowKinds(), ", "))
+		}
+		if len(row.Title) == 0 {
+			return fmt.Errorf("plugin %s: home row %q title is required", bundle.ID, row.ID)
+		}
+		if row.Source.Kind == "entity-media" {
+			return fmt.Errorf("plugin %s: home row %q source %q needs an entity context, which Home does not have", bundle.ID, row.ID, row.Source.Kind)
+		}
+		if err := validateSection(row.SectionSpec); err != nil {
+			return err
+		}
+		if row.Suggested {
+			suggested++
+		}
+	}
+	if suggested > MaxSuggestedHomeRows {
+		return fmt.Errorf("plugin %s: at most %d home rows may be suggested, got %d", bundle.ID, MaxSuggestedHomeRows, suggested)
 	}
 	return nil
 }

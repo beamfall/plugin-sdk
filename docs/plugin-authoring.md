@@ -1066,6 +1066,11 @@ SDK primitives:
   and bind `SourceSpec` feeds, localized `Title` / `Subtitle`, `CardStyle`,
   `Limit`, `HideWhenEmpty`, artwork slots, playback affordances, and bounded
   filter/sort choices.
+- **`HomeRowSpec` (`Bundle.HomeRows`)**: Up to 8 Home row candidates, each a
+  `SectionSpec` of kind `shelf`, `grid` or `list` with a required locale-map
+  title, plus `Suggested` (at most 2). Rows read only the plugin's own Library
+  kind. Only first-party Suggested rows join the default Home; the rest wait in
+  the row catalog for a user or Manager to add them (ADR-0251 §3.4).
 - **`SurfaceSpec` (`Bundle.Surfaces`)**: Binds closed Beamfall-owned templates
   (`SurfaceTemplateDefinitions()`) across fixed placements
   (`SurfacePlacements()`) within declared `[TemplateVersionMin, TemplateVersionMax]`

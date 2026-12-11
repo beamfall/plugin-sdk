@@ -171,7 +171,11 @@ type Bundle struct {
 	// Layouts are the bundle's declarative Layouts: exactly one "browse"
 	// (the home Layout for plugin-bound Libraries) plus any number of
 	// "detail" Layouts, addressable by stable ID for entity detail views.
-	Layouts  []LayoutSpec
+	Layouts []LayoutSpec
+	// HomeRows declares up to MaxHomeRows Home row candidates, at most
+	// MaxSuggestedHomeRows of them Suggested (ADR-0251 §3.4). Empty declares
+	// none; hosts that predate the field ignore it.
+	HomeRows []HomeRowSpec `json:",omitempty"`
 	Scrapers []ScraperSpec
 	// EmbeddedTagHints maps exact, non-blank ParseProbe.Tags names to distinct
 	// plugin-chosen hint keys (ValidHintKey), with at most 16 mappings. The
