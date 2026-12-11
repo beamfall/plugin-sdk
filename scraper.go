@@ -737,6 +737,10 @@ type CredentialHelp struct {
 	HelpURL string
 	// HelpLabel is the link text for HelpURL ("Subscribe at thetvdb.com").
 	HelpLabel LocaleString
+	// SignupURL optionally links to where the owner signs up for a key, the
+	// same link a LibrarySetupField's SetupCredential.SignupURL presents; an
+	// absolute https URL.
+	SignupURL string `json:",omitempty"`
 }
 
 // ReferenceDocument declares a static lookup document a scraper's map paths

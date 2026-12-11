@@ -169,7 +169,87 @@ type LibrarySetupField struct {
 	// VisibleWhen shows the field only while an earlier select or toggle
 	// field has the given value.
 	VisibleWhen *ConfigCondition `json:",omitempty"`
+	// Credential marks a secret field as an API credential the owner signs
+	// up for: where it is stored, where to get one and what is lost without
+	// it. Nil keeps an ordinary field (per-Library when secret).
+	Credential *SetupCredential `json:",omitempty"`
 }
+
+// CredentialScope says where a setup credential's value lives.
+type CredentialScope string
+
+const (
+	// CredentialScopeServer stores one value in the host's server credential
+	// store under SetupCredential.Ref, shared by every Library of the type
+	// and by the plugin's scrapers that name the same ref. A blank entry
+	// keeps the stored value; the value never reaches the Library.
+	CredentialScopeServer CredentialScope = "server"
+	// CredentialScopeLibrary stores the value in the Library's own secret
+	// store, like any secret field (the default).
+	CredentialScopeLibrary CredentialScope = "library"
+)
+
+// SetupCredential declares a LibrarySetupField of type secret, with Secret
+// set, as an API credential. ValidateBundle refuses an invalid declaration
+// with a *SetupCredentialError.
+//
+// For a server-scoped field, Required means the Library cannot be created
+// while the store holds no value for Ref; an optional one is skipped and
+// Degraded tells the owner what that costs.
+type SetupCredential struct {
+	// Ref names the server credential-store entry
+	// (^[a-z0-9][a-z0-9-]{0,63}$), required for server scope and unique
+	// within the Library type. It may equal one of the same plugin's scraper
+	// AuthRefs, ClientAuth AuthRefs, login secret refs, importer
+	// credentialRefs or scrobble refs: one stored value then serves both.
+	// A ref another plugin claims is the host's install-time refusal.
+	Ref string `json:",omitempty"`
+	// Scope is CredentialScopeServer or CredentialScopeLibrary; empty
+	// means library.
+	Scope CredentialScope `json:",omitempty"`
+	// SignupURL is where the owner gets a credential: an absolute https
+	// URL, required for server scope, with SignupLabel as its link text.
+	SignupURL   string       `json:",omitempty"`
+	SignupLabel LocaleString `json:",omitempty"`
+	// Degraded is one line on what works without the credential ("Search
+	// uses iTunes only"), required when the field is not Required.
+	Degraded LocaleString `json:",omitempty"`
+}
+
+// EffectiveScope returns Scope, with empty read as CredentialScopeLibrary.
+func (c SetupCredential) EffectiveScope() CredentialScope {
+	if c.Scope == "" {
+		return CredentialScopeLibrary
+	}
+	return c.Scope
+}
+
+// Setup credential refusal codes, carried by SetupCredentialError.Code.
+const (
+	// SetupCredentialRefusalScope: the field is not a secret-typed field
+	// with Secret set, or Scope is not server or library.
+	SetupCredentialRefusalScope = "credential-scope"
+	// SetupCredentialRefusalRef: a server field has no Ref, a Ref is not a
+	// credential name, or two fields of one type share a Ref.
+	SetupCredentialRefusalRef = "credential-ref"
+	// SetupCredentialRefusalSignup: a server field has no SignupURL, or the
+	// SignupURL and SignupLabel are not an absolute https URL with its label.
+	SetupCredentialRefusalSignup = "credential-signup"
+	// SetupCredentialRefusalDegraded: an optional field has no Degraded
+	// line, or it is not a valid locale string.
+	SetupCredentialRefusalDegraded = "credential-degraded"
+)
+
+// SetupCredentialError is ValidateBundle's refusal of one
+// LibrarySetupField.Credential declaration; errors.As finds it in the
+// returned error.
+type SetupCredentialError struct {
+	// Code is one of the SetupCredentialRefusal codes.
+	Code   string
+	Reason string
+}
+
+func (e *SetupCredentialError) Error() string { return e.Code + ": " + e.Reason }
 
 // IsSecret reports whether the field's values are secret.
 func (f LibrarySetupField) IsSecret() bool {
@@ -352,7 +432,10 @@ func (e *LibrarySetupError) Error() string {
 // LibrarySetupValidator is an optional plugin hook, discovered by type
 // assertion, for semantic checks the declaration cannot express. Core calls it
 // after ValidateLibrarySetupInput passes and before anything is stored. It
-// receives secret values and must not log, store or echo them.
+// receives secret values and must not log, store or echo them. For a
+// CredentialScopeServer field the value is the one entered; when none is
+// entered, it is the stored value if the store holds a configured one, and
+// absent otherwise, so one check (a single signed call) covers both.
 type LibrarySetupValidator interface {
 	ValidateLibrarySetup(ctx context.Context, typeID string, input LibrarySetupInput) []LibrarySetupRefusal
 }
@@ -724,6 +807,7 @@ func validateLibrarySetupSpec(setup LibrarySetupSpec, searchable map[string]bool
 		return fmt.Errorf("declares %d fields, at most %d", len(setup.Fields), MaxLibrarySetupFields)
 	}
 	declared := map[string]LibrarySetupField{}
+	credentialRefs := map[string]bool{}
 	for _, field := range setup.Fields {
 		if field.Name == SetupFieldFolders || field.Name == SetupFieldUnknown {
 			return fmt.Errorf("field name %q is reserved", field.Name)
@@ -732,6 +816,9 @@ func validateLibrarySetupSpec(setup LibrarySetupSpec, searchable map[string]bool
 			return fmt.Errorf("duplicate field %q", field.Name)
 		}
 		if err := validateLibrarySetupField(field, declared, searchable); err != nil {
+			return fmt.Errorf("field %q: %w", field.Name, err)
+		}
+		if err := validateSetupCredential(field, credentialRefs); err != nil {
 			return fmt.Errorf("field %q: %w", field.Name, err)
 		}
 		declared[field.Name] = field
@@ -818,6 +905,55 @@ func validateLibrarySetupField(field LibrarySetupField, earlier map[string]Libra
 		case len(validateSetupValue(target, LibrarySetupValue{Name: target.Name, Value: cond.Equals})) > 0:
 			return fmt.Errorf("visibleWhen value is not valid for %q", target.Name)
 		}
+	}
+	return nil
+}
+
+// setupCredentialRefPattern is the server credential-store name a
+// SetupCredential.Ref must match.
+var setupCredentialRefPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+// validateSetupCredential checks field's Credential declaration, recording
+// its Ref in refs so a Library type names each ref once.
+func validateSetupCredential(field LibrarySetupField, refs map[string]bool) error {
+	cred := field.Credential
+	if cred == nil {
+		return nil
+	}
+	refuse := func(code, format string, args ...any) error {
+		return &SetupCredentialError{Code: code, Reason: fmt.Sprintf(format, args...)}
+	}
+	scope := cred.EffectiveScope()
+	switch {
+	case field.Type != SetupFieldSecret || !field.Secret:
+		return refuse(SetupCredentialRefusalScope, "a credential must be a %s field with Secret set", SetupFieldSecret)
+	case scope != CredentialScopeServer && scope != CredentialScopeLibrary:
+		return refuse(SetupCredentialRefusalScope, "scope %q is not %q or %q", cred.Scope, CredentialScopeServer, CredentialScopeLibrary)
+	case cred.Ref == "" && scope == CredentialScopeServer:
+		return refuse(SetupCredentialRefusalRef, "a server credential needs a ref")
+	case cred.Ref != "" && !setupCredentialRefPattern.MatchString(cred.Ref):
+		return refuse(SetupCredentialRefusalRef, "ref %q must match %s", cred.Ref, setupCredentialRefPattern)
+	case cred.Ref != "" && refs[cred.Ref]:
+		return refuse(SetupCredentialRefusalRef, "ref %q is declared by an earlier field", cred.Ref)
+	case cred.SignupURL == "" && scope == CredentialScopeServer:
+		return refuse(SetupCredentialRefusalSignup, "a server credential needs a signup URL")
+	case cred.SignupURL == "" && len(cred.SignupLabel) > 0:
+		return refuse(SetupCredentialRefusalSignup, "a signup label needs a signup URL")
+	case cred.SignupURL != "" && !absoluteHTTPSURL(cred.SignupURL):
+		return refuse(SetupCredentialRefusalSignup, "signup URL %q must be an absolute https URL", cred.SignupURL)
+	case cred.SignupURL != "" && len(cred.SignupLabel) == 0:
+		return refuse(SetupCredentialRefusalSignup, "a signup URL needs a signup label")
+	case !field.Required && len(cred.Degraded) == 0:
+		return refuse(SetupCredentialRefusalDegraded, "an optional credential needs a degraded line")
+	}
+	if err := validateLocaleString(cred.SignupLabel); err != nil {
+		return refuse(SetupCredentialRefusalSignup, "signup label: %v", err)
+	}
+	if err := validateLocaleString(cred.Degraded); err != nil {
+		return refuse(SetupCredentialRefusalDegraded, "degraded: %v", err)
+	}
+	if cred.Ref != "" {
+		refs[cred.Ref] = true
 	}
 	return nil
 }

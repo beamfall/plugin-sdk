@@ -1942,14 +1942,16 @@ func validateCredentialHelpFields(help *CredentialHelp) error {
 	if err := validateLocaleString(help.Label); err != nil {
 		return fmt.Errorf("credential help label: %w", err)
 	}
+	if help.SignupURL != "" && !absoluteHTTPSURL(help.SignupURL) {
+		return fmt.Errorf("credential help signup URL %q must be an absolute https URL", help.SignupURL)
+	}
 	if help.HelpURL == "" {
 		if len(help.HelpLabel) > 0 {
 			return fmt.Errorf("credential help declares a help label without a help URL")
 		}
 		return nil
 	}
-	u, err := url.Parse(help.HelpURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
+	if !absoluteHTTPSURL(help.HelpURL) {
 		return fmt.Errorf("credential help URL %q must be an absolute https URL", help.HelpURL)
 	}
 	if help.HelpLabel["en"] == "" {
@@ -1959,6 +1961,13 @@ func validateCredentialHelpFields(help *CredentialHelp) error {
 		return fmt.Errorf("credential help label: %w", err)
 	}
 	return nil
+}
+
+// absoluteHTTPSURL reports whether raw is an absolute https URL with a host,
+// the rule for every credential help and sign-up link.
+func absoluteHTTPSURL(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.Scheme == "https" && u.Host != ""
 }
 
 // maxReferenceDocumentCacheHours caps ReferenceDocument.CacheHours at a year.

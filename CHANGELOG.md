@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Adds `LibrarySetupField.Credential` (`*SetupCredential`): a secret setup
+  field declared as an API credential (CORE-4276, CORE-4274 T1). `Ref` names
+  the host's server credential store entry, `Scope` is `server` (one value
+  shared by every Library of the type and by the plugin's scrapers naming the
+  same ref) or `library` (the default), `SignupURL`/`SignupLabel` link to
+  where the owner gets a key and `Degraded` says what an optional one costs.
+  Bad declarations are refused with a `*SetupCredentialError` coded
+  `credential-scope`, `credential-ref`, `credential-signup` or
+  `credential-degraded`; shared vectors live in
+  `contracts/library-setup-credential/v1/vectors.json`.
+- Adds `CredentialHelp.SignupURL`: the same absolute https sign-up link on
+  scraper and client-auth credential help.
+- Both fields serialize with `omitempty`: existing bundles validate and
+  serialize unchanged.
+
 - Adds `ScraperSpec.EntityEnrichment` (`*EntityEnrichmentSpec`): an
   entity-keyed enricher (CORE-4265). The host looks up each Entity of the
   declared kind, any archetype, by its `KeyField` value through the scraper's

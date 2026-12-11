@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "about": "LibrarySetupField.Credential declaration vectors (CORE-4276). Each vector's fields are appended to a valid feed Library type's setup; expect.code is the SetupCredentialError code ValidateBundle must wrap, or empty for a valid declaration.",
+  "vectors": [
+    {
+      "name": "valid server optional with signup and degraded",
+      "fields": [
+        {"Name": "pi-key", "Type": "secret", "Label": {"en": "Podcast Index key"}, "Secret": true,
+         "Credential": {"Ref": "podcast-index-key", "Scope": "server", "SignupURL": "https://api.podcastindex.org/signup",
+                        "SignupLabel": {"en": "Get a free key"}, "Degraded": {"en": "Search uses iTunes only."}}}
+      ],
+      "expect": {"code": ""}
+    },
+    {
+      "name": "valid server required without degraded",
+      "fields": [
+        {"Name": "tmdb-key", "Type": "secret", "Label": {"en": "TMDB key"}, "Secret": true, "Required": true,
+         "Credential": {"Ref": "tmdb-api-key", "Scope": "server", "SignupURL": "https://www.themoviedb.org/settings/api",
+                        "SignupLabel": {"en": "Get a TMDB key"}}}
+      ],
+      "expect": {"code": ""}
+    },
+    {
+      "name": "valid empty scope is library with no ref or signup",
+      "fields": [
+        {"Name": "token", "Type": "secret", "Label": {"en": "Token"}, "Secret": true,
+         "Credential": {"Degraded": {"en": "Private feeds stay hidden."}}}
+      ],
+      "expect": {"code": ""}
+    },
+    {
+      "name": "valid server pair with distinct refs",
+      "fields": [
+        {"Name": "pi-key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true,
+         "Credential": {"Ref": "podcast-index-key", "Scope": "server", "SignupURL": "https://api.podcastindex.org/signup",
+                        "SignupLabel": {"en": "Get a key"}, "Degraded": {"en": "Search uses iTunes only."}}},
+        {"Name": "pi-secret", "Type": "secret", "Label": {"en": "Secret"}, "Secret": true,
+         "Credential": {"Ref": "podcast-index-secret", "Scope": "server", "SignupURL": "https://api.podcastindex.org/signup",
+                        "SignupLabel": {"en": "Get a key"}, "Degraded": {"en": "Search uses iTunes only."}}}
+      ],
+      "expect": {"code": ""}
+    },
+    {
+      "name": "refuse credential on a url field",
+      "fields": [
+        {"Name": "addr", "Type": "url", "Label": {"en": "Address"}, "Secret": true, "Required": true,
+         "Credential": {"Scope": "library"}}
+      ],
+      "expect": {"code": "credential-scope"}
+    },
+    {
+      "name": "refuse credential on a secret field without Secret true",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Required": true,
+         "Credential": {"Scope": "library"}}
+      ],
+      "expect": {"code": "credential-scope"}
+    },
+    {
+      "name": "refuse unknown scope",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true, "Required": true,
+         "Credential": {"Ref": "some-key", "Scope": "global"}}
+      ],
+      "expect": {"code": "credential-scope"}
+    },
+    {
+      "name": "refuse server field without ref",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true, "Required": true,
+         "Credential": {"Scope": "server", "SignupURL": "https://example.test/signup", "SignupLabel": {"en": "Sign up"}}}
+      ],
+      "expect": {"code": "credential-ref"}
+    },
+    {
+      "name": "refuse ref outside the credential-name pattern",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true, "Required": true,
+         "Credential": {"Ref": "../Key", "Scope": "server", "SignupURL": "https://example.test/signup", "SignupLabel": {"en": "Sign up"}}}
+      ],
+      "expect": {"code": "credential-ref"}
+    },
+    {
+      "name": "refuse a ref repeated within the type",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true, "Required": true,
+         "Credential": {"Ref": "same-key", "Scope": "server", "SignupURL": "https://example.test/signup", "SignupLabel": {"en": "Sign up"}}},
+        {"Name": "key-2", "Type": "secret", "Label": {"en": "Key again"}, "Secret": true, "Required": true,
+         "Credential": {"Ref": "same-key", "Scope": "server", "SignupURL": "https://example.test/signup", "SignupLabel": {"en": "Sign up"}}}
+      ],
+      "expect": {"code": "credential-ref"}
+    },
+    {
+      "name": "refuse server field without signup URL",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true, "Required": true,
+         "Credential": {"Ref": "some-key", "Scope": "server"}}
+      ],
+      "expect": {"code": "credential-signup"}
+    },
+    {
+      "name": "refuse http signup URL",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true, "Required": true,
+         "Credential": {"Ref": "some-key", "Scope": "server", "SignupURL": "http://example.test/signup", "SignupLabel": {"en": "Sign up"}}}
+      ],
+      "expect": {"code": "credential-signup"}
+    },
+    {
+      "name": "refuse signup URL without label",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true, "Required": true,
+         "Credential": {"Ref": "some-key", "Scope": "server", "SignupURL": "https://example.test/signup"}}
+      ],
+      "expect": {"code": "credential-signup"}
+    },
+    {
+      "name": "refuse signup label without URL",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true, "Required": true,
+         "Credential": {"SignupLabel": {"en": "Sign up"}}}
+      ],
+      "expect": {"code": "credential-signup"}
+    },
+    {
+      "name": "refuse optional field without degraded",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true,
+         "Credential": {"Ref": "some-key", "Scope": "server", "SignupURL": "https://example.test/signup", "SignupLabel": {"en": "Sign up"}}}
+      ],
+      "expect": {"code": "credential-degraded"}
+    },
+    {
+      "name": "refuse degraded without an en anchor",
+      "fields": [
+        {"Name": "key", "Type": "secret", "Label": {"en": "Key"}, "Secret": true,
+         "Credential": {"Degraded": {"de": "Nur iTunes."}}}
+      ],
+      "expect": {"code": "credential-degraded"}
+    }
+  ]
+}

@@ -97,6 +97,25 @@ Bounds on library type declarations and setup input.
 
 ```go
 const (
+	// SetupCredentialRefusalScope: the field is not a secret-typed field
+	// with Secret set, or Scope is not server or library.
+	SetupCredentialRefusalScope = "credential-scope"
+	// SetupCredentialRefusalRef: a server field has no Ref, a Ref is not a
+	// credential name, or two fields of one type share a Ref.
+	SetupCredentialRefusalRef = "credential-ref"
+	// SetupCredentialRefusalSignup: a server field has no SignupURL, or the
+	// SignupURL and SignupLabel are not an absolute https URL with its label.
+	SetupCredentialRefusalSignup = "credential-signup"
+	// SetupCredentialRefusalDegraded: an optional field has no Degraded
+	// line, or it is not a valid locale string.
+	SetupCredentialRefusalDegraded = "credential-degraded"
+)
+```
+
+Setup credential refusal codes, carried by SetupCredentialError.Code.
+
+```go
+const (
 	SetupRefusalRequired     = "required"
 	SetupRefusalUnknownField = "unknown-field"
 	SetupRefusalDuplicate    = "duplicate"
@@ -1659,10 +1678,35 @@ type CredentialHelp struct {
 	HelpURL string
 	// HelpLabel is the link text for HelpURL ("Subscribe at thetvdb.com").
 	HelpLabel LocaleString
+	// SignupURL optionally links to where the owner signs up for a key, the
+	// same link a LibrarySetupField's SetupCredential.SignupURL presents; an
+	// absolute https URL.
+	SignupURL string `json:",omitempty"`
 }
 ```
 
 CredentialHelp presents a scraper's AuthRef credential to the owner.
+
+## type CredentialScope
+
+```go
+type CredentialScope string
+```
+
+CredentialScope says where a setup credential's value lives.
+
+```go
+const (
+	// CredentialScopeServer stores one value in the host's server credential
+	// store under SetupCredential.Ref, shared by every Library of the type
+	// and by the plugin's scrapers that name the same ref. A blank entry
+	// keeps the stored value; the value never reaches the Library.
+	CredentialScopeServer CredentialScope = "server"
+	// CredentialScopeLibrary stores the value in the Library's own secret
+	// store, like any secret field (the default).
+	CredentialScopeLibrary CredentialScope = "library"
+)
+```
 
 ## type CreditRoleSpec
 
@@ -2536,6 +2580,10 @@ type LibrarySetupField struct {
 	// VisibleWhen shows the field only while an earlier select or toggle
 	// field has the given value.
 	VisibleWhen *ConfigCondition `json:",omitempty"`
+	// Credential marks a secret field as an API credential the owner signs
+	// up for: where it is stored, where to get one and what is lost without
+	// it. Nil keeps an ordinary field (per-Library when secret).
+	Credential *SetupCredential `json:",omitempty"`
 }
 ```
 
@@ -2729,7 +2777,7 @@ type LibrarySetupValidator interface {
 }
 ```
 
-LibrarySetupValidator is an optional plugin hook, discovered by type assertion, for semantic checks the declaration cannot express. Core calls it after ValidateLibrarySetupInput passes and before anything is stored. It receives secret values and must not log, store or echo them.
+LibrarySetupValidator is an optional plugin hook, discovered by type assertion, for semantic checks the declaration cannot express. Core calls it after ValidateLibrarySetupInput passes and before anything is stored. It receives secret values and must not log, store or echo them. For a CredentialScopeServer field the value is the one entered; when none is entered, it is the stored value if the store holds a configured one, and absent otherwise, so one check (a single signed call) covers both.
 
 ## type LibrarySetupValue
 
@@ -4406,6 +4454,60 @@ type SectionSpec struct {
 ```
 
 SectionSpec is one Section: a fixed-kind client primitive parameterized by title, artwork slot, and Source.
+
+## type SetupCredential
+
+```go
+type SetupCredential struct {
+	// Ref names the server credential-store entry
+	// (^[a-z0-9][a-z0-9-]{0,63}$), required for server scope and unique
+	// within the Library type. It may equal one of the same plugin's scraper
+	// AuthRefs, ClientAuth AuthRefs, login secret refs, importer
+	// credentialRefs or scrobble refs: one stored value then serves both.
+	// A ref another plugin claims is the host's install-time refusal.
+	Ref string `json:",omitempty"`
+	// Scope is CredentialScopeServer or CredentialScopeLibrary; empty
+	// means library.
+	Scope CredentialScope `json:",omitempty"`
+	// SignupURL is where the owner gets a credential: an absolute https
+	// URL, required for server scope, with SignupLabel as its link text.
+	SignupURL   string       `json:",omitempty"`
+	SignupLabel LocaleString `json:",omitempty"`
+	// Degraded is one line on what works without the credential ("Search
+	// uses iTunes only"), required when the field is not Required.
+	Degraded LocaleString `json:",omitempty"`
+}
+```
+
+SetupCredential declares a LibrarySetupField of type secret, with Secret set, as an API credential. ValidateBundle refuses an invalid declaration with a \*SetupCredentialError.
+
+For a server-scoped field, Required means the Library cannot be created while the store holds no value for Ref; an optional one is skipped and Degraded tells the owner what that costs.
+
+### func (SetupCredential) EffectiveScope
+
+```go
+func (c SetupCredential) EffectiveScope() CredentialScope
+```
+
+EffectiveScope returns Scope, with empty read as CredentialScopeLibrary.
+
+## type SetupCredentialError
+
+```go
+type SetupCredentialError struct {
+	// Code is one of the SetupCredentialRefusal codes.
+	Code   string
+	Reason string
+}
+```
+
+SetupCredentialError is ValidateBundle's refusal of one LibrarySetupField.Credential declaration; errors.As finds it in the returned error.
+
+### func (*SetupCredentialError) Error
+
+```go
+func (e *SetupCredentialError) Error() string
+```
 
 ## type SignatureSpec
 
