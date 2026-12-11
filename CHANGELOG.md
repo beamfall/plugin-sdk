@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Adds `ScraperSpec.EntityEnrichment` (`*EntityEnrichmentSpec`): an
+  entity-keyed enricher (CORE-4265). The host looks up each Entity of the
+  declared kind, any archetype, by its `KeyField` value through the scraper's
+  own `LookupTemplate`, endpoint, keys and rate limit, after identification and
+  on refresh, and fills the kind's fields and any artwork slot, so a person
+  "artist" or a container "show" carries poster, backdrop, logo, banner,
+  clearart and disc. `ArtworkPrecedence` declares source order per kind (local
+  and owner picks first, then 1, 2, ..., then unranked fallback) in place of
+  first-writer-wins. Enricher artwork requires an `Attribution`.
+- Adds `ScraperSpec.ClientAuth` (`*ClientAuthSpec`): an optional per-owner
+  personal key sent beside `AuthRef` as its own header or query parameter
+  (fanart.tv's `client_key` beside `api_key`), omitted while unset.
+- `sdktest`: `TraceRequest.ClientAuth`, `ScraperTrace.EntityFields` and
+  `ScraperTrace.EntityArtwork`. Existing vectors grade unchanged.
+
 - Adds `Bundle.HomeRows` (`[]HomeRowSpec`): Home row candidates from the
   existing Section and Source vocabularies (ADR-0251 §3.4, CORE-4191). A
   `HomeRowSpec` is a `SectionSpec` of kind `shelf`, `grid` or `list` plus

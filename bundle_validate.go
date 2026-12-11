@@ -632,6 +632,7 @@ func ValidateBundle(bundle Bundle) error {
 	}
 
 	scraperIDs := map[string]bool{}
+	enrichmentRanks := map[string]string{}
 	for _, scraper := range bundle.Scrapers {
 		if !bundleSlugPattern.MatchString(scraper.ID) {
 			return fmt.Errorf("plugin %s: scraper ID %q must be a lowercase slug", bundle.ID, scraper.ID)
@@ -727,6 +728,12 @@ func ValidateBundle(bundle Bundle) error {
 			if sig.HeaderName == "" {
 				return fmt.Errorf("plugin %s: scraper %q signature declaration needs a header name", bundle.ID, scraper.ID)
 			}
+		}
+		if err := validateClientAuth(scraper); err != nil {
+			return fmt.Errorf("plugin %s: scraper %q %w", bundle.ID, scraper.ID, err)
+		}
+		if err := validateEntityEnrichment(bundle, scraper, kindArchetypes, enrichmentRanks); err != nil {
+			return fmt.Errorf("plugin %s: scraper %q %w", bundle.ID, scraper.ID, err)
 		}
 		if scraper.ArchiveBackfill && scraper.Kind != "rss" {
 			return fmt.Errorf("plugin %s: scraper %q: archive backfill is only valid on rss scrapers", bundle.ID, scraper.ID)
@@ -1917,12 +1924,17 @@ func validateConfigFieldVisibility(pluginID ID, label string, fields []ConfigFie
 // validateCredentialHelp checks a scraper's credential presentation: it
 // needs an AuthRef and an "en" label, and links only to an https page.
 func validateCredentialHelp(scraper ScraperSpec) error {
-	help := scraper.CredentialHelp
+	if scraper.CredentialHelp != nil && scraper.AuthRef == "" {
+		return fmt.Errorf("declares credential help without an AuthRef")
+	}
+	return validateCredentialHelpFields(scraper.CredentialHelp)
+}
+
+// validateCredentialHelpFields checks one credential presentation: an "en"
+// label, and an optional absolute https help link with its own "en" label.
+func validateCredentialHelpFields(help *CredentialHelp) error {
 	if help == nil {
 		return nil
-	}
-	if scraper.AuthRef == "" {
-		return fmt.Errorf("declares credential help without an AuthRef")
 	}
 	if help.Label["en"] == "" {
 		return fmt.Errorf("credential help needs an \"en\" label")
@@ -2384,15 +2396,15 @@ func validateLocalFileScraper(pluginID ID, scraper ScraperSpec) error {
 		return fmt.Errorf("plugin %s: scraper %q is a local-file kind %q and must not declare URL templates", pluginID, scraper.ID, scraper.Kind)
 	case len(scraper.RequiredSearchHints) != 0:
 		return fmt.Errorf("plugin %s: scraper %q required search hints need a search template", pluginID, scraper.ID)
-	case scraper.AuthRef != "" || scraper.AuthStyle != "" || scraper.Login != nil:
+	case scraper.AuthRef != "" || scraper.AuthStyle != "" || scraper.Login != nil || scraper.ClientAuth != nil:
 		return fmt.Errorf("plugin %s: scraper %q is a local-file kind %q and must not declare auth", pluginID, scraper.ID, scraper.Kind)
 	case scraper.CandidatesPath != "" || scraper.CandidateIDPath != "":
 		return fmt.Errorf("plugin %s: scraper %q is a local-file kind %q and must not declare candidate paths", pluginID, scraper.ID, scraper.Kind)
 	case len(scraper.FieldMap) != 0 || len(scraper.SearchFieldMap) != 0 || len(scraper.ArtworkMap) != 0 || len(scraper.SearchArtworkMap) != 0 ||
 		len(scraper.ItemFieldMap) != 0 || len(scraper.ItemArtworkMap) != 0:
 		return fmt.Errorf("plugin %s: scraper %q is a local-file kind %q: it emits a fixed generic field set, not document-path field maps", pluginID, scraper.ID, scraper.Kind)
-	case len(scraper.EntityMaps) != 0:
-		return fmt.Errorf("plugin %s: scraper %q is a local-file kind %q and must not declare entity maps", pluginID, scraper.ID, scraper.Kind)
+	case len(scraper.EntityMaps) != 0 || scraper.EntityEnrichment != nil:
+		return fmt.Errorf("plugin %s: scraper %q is a local-file kind %q and must not declare entity maps or entity enrichment", pluginID, scraper.ID, scraper.Kind)
 	case scraper.CredentialHelp != nil || len(scraper.ReferenceDocuments) != 0 || len(scraper.LookupByIDRecordIDPaths) != 0:
 		return fmt.Errorf("plugin %s: scraper %q is a local-file kind %q and must not declare credential help, reference documents or an id-lookup record path", pluginID, scraper.ID, scraper.Kind)
 	case len(scraper.LookupByIDTemplate) != 0 || scraper.Signature != nil || scraper.ArchiveBackfill || scraper.ArchiveBackfillGUIDPath != "" ||

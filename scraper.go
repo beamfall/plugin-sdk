@@ -131,6 +131,13 @@ type ScraperSpec struct {
 	// credential that is not an API key is not presented as one. Nil keeps
 	// the default key presentation. Ignored without an AuthRef.
 	CredentialHelp *CredentialHelp
+	// ClientAuth declares an optional second credential the engine sends
+	// beside AuthRef on every request: a per-owner personal key that some
+	// sources accept next to the project key (fanart.tv's client_key beside
+	// its api_key). The engine omits it while the owner has not set it; a
+	// missing personal key never fails a request. Requires AuthRef. Nil
+	// means the scraper presents one credential.
+	ClientAuth *ClientAuthSpec `json:",omitempty"`
 	// Login declares the "login-bearer" style's token exchange; nil for
 	// every other style.
 	Login *LoginSpec
@@ -358,6 +365,64 @@ type ScraperSpec struct {
 	// The host fetches each linked document inside its egress protections
 	// and size limits; the plugin only names elements. "rss" scrapers only.
 	DocumentMap map[string]DocumentMapping
+	// EntityEnrichment makes the scraper an entity-keyed enricher. After
+	// identification, and again on the host's refresh interval, the host
+	// looks up each Entity of the declared Kind in the plugin's own
+	// libraries by the value of its KeyField, through this scraper's own
+	// LookupTemplate, Endpoint, AuthRef, ClientAuth and
+	// MinRequestIntervalMS, and fills that Entity's fields and artwork slots
+	// from the lookup document. An enrichment scraper never identifies
+	// Media, so it declares no SearchTemplate, LookupByIDTemplate, FieldMap,
+	// ArtworkMap, EntityMaps or item lookup. With OptionalAuth and no
+	// credential set, the host skips it without failing a scan. Nil means an
+	// ordinary scraper.
+	EntityEnrichment *EntityEnrichmentSpec `json:",omitempty"`
+}
+
+// ClientAuthSpec is a scraper's optional per-owner personal credential,
+// sent in addition to the scraper's AuthRef (the project key).
+type ClientAuthSpec struct {
+	// AuthRef names the secret-store entry holding the personal key: a plain
+	// credential name, distinct from the scraper's AuthRef and its login
+	// refs.
+	AuthRef string
+	// AuthStyle is "query:<param>" or "header:<name>". It must not name the
+	// header or query parameter the scraper's own AuthStyle uses.
+	AuthStyle string
+	// CredentialHelp presents the personal key to the owner ("Personal
+	// fanart.tv key"). Nil keeps the default key presentation.
+	CredentialHelp *CredentialHelp `json:",omitempty"`
+}
+
+// EntityEnrichmentSpec declares an entity-keyed enrichment lookup: which
+// Entity kind the scraper enriches, the field that keys the lookup, and how
+// the lookup document maps onto the Entity's fields and artwork slots.
+type EntityEnrichmentSpec struct {
+	// Kind is the declared Entity kind enriched. Any archetype qualifies: a
+	// person kind such as a music "artist", or a container kind such as a
+	// TV "show". Media items are not an enrichment target.
+	Kind string
+	// KeyField names a field declared on Kind whose value is the {id} of
+	// the scraper's LookupTemplate ("musicbrainz-id"). The host does not
+	// look up an Entity that has no value for it.
+	KeyField string
+	// FieldMap maps fields declared on Kind to lookup-document paths.
+	FieldMap map[string]string `json:",omitempty"`
+	// ArtworkMap maps artwork slots (any of ArtworkSlots, on any archetype)
+	// to lookup-document paths. Values compose with the scraper's
+	// ArtworkBaseURL and ArtworkURLTemplates as its own ArtworkMap does. A
+	// scraper with an enrichment ArtworkMap declares an Attribution, so
+	// clients can credit the source of the images it fills.
+	ArtworkMap map[string]string `json:",omitempty"`
+	// ArtworkPrecedence ranks this source for Kind's artwork slots: 1
+	// outranks 2. A ranked enricher replaces, slot by slot, an image filled
+	// by a worse-ranked enricher or by identification. Zero is an unranked
+	// fallback that fills only slots that are empty or hold an inherited or
+	// generated image, so it completes what identification left empty.
+	// Local artwork and the owner's own picks outrank every scraper. Non-zero
+	// values are unique per Kind within a bundle; the order is declared, never
+	// first-writer-wins.
+	ArtworkPrecedence int `json:",omitempty"`
 }
 
 // Document kinds a ScraperSpec.DocumentMap may declare.

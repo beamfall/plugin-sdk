@@ -97,6 +97,10 @@ type TraceRequest struct {
 	// Auth is where the AuthRef secret rides on this request; the login exchange
 	// carries no Auth (it mints the token).
 	Auth AuthPlacement
+	// ClientAuth is where the optional personal ClientAuth key rides beside
+	// Auth when the owner has set it; zero without a ClientAuth declaration
+	// and on the login exchange.
+	ClientAuth AuthPlacement
 }
 
 // TraceCandidate is one search-result element's emitted values, resolved through
@@ -126,6 +130,12 @@ type ScraperTrace struct {
 	// order. It is graded only when the vector's Want sets it (non-nil), so
 	// vectors frozen before container traces existed keep passing.
 	Containers []TraceContainer
+	// EntityFields and EntityArtwork are an entity-keyed enricher's emitted
+	// Entity field and artwork-slot values: its EntityEnrichment maps
+	// resolved against the lookup document, artwork composed as ArtworkMap
+	// is. Both are nil for an ordinary scraper.
+	EntityFields  map[string]string
+	EntityArtwork map[string]string
 }
 
 // ScraperTraceVector is one golden reference-trace case: a spec + input, and the
@@ -172,13 +182,18 @@ func CompileScraperTrace(spec sdk.ScraperSpec, input TraceInput) ScraperTrace {
 	if !skipSearch {
 		candidates = compileCandidates(spec, input)
 	}
-	return ScraperTrace{
+	trace := ScraperTrace{
 		Requests:   compileRequests(spec, input, vars, auth, skipSearch),
 		Fields:     resolveFieldMap(spec.FieldMap, spec.Transforms, input.LookupDoc),
 		Artwork:    resolveArtworkMap(spec, spec.ArtworkMap, input.LookupDoc),
 		Candidates: candidates,
 		Containers: compileContainers(spec, input.LookupDoc, input.EntityDocs),
 	}
+	if enrichment := spec.EntityEnrichment; enrichment != nil {
+		trace.EntityFields = resolveFieldMap(enrichment.FieldMap, nil, input.LookupDoc)
+		trace.EntityArtwork = resolveArtworkMap(spec, enrichment.ArtworkMap, input.LookupDoc)
+	}
+	return trace
 }
 
 // implicitMethod is the HTTP method a scraper kind uses without any spec field —
@@ -356,10 +371,27 @@ func hasFingerprint(input TraceInput) bool {
 // carries the template as its body against the bare Endpoint, a GET kind appends
 // the template to the Endpoint as its path/query.
 func buildRequest(role string, page int, spec sdk.ScraperSpec, rendered, method string, auth AuthPlacement) TraceRequest {
+	request := TraceRequest{Role: role, Page: page, Method: method, URL: spec.Endpoint + rendered, Auth: auth, ClientAuth: clientAuthPlacement(spec)}
 	if method == "POST" {
-		return TraceRequest{Role: role, Page: page, Method: method, URL: spec.Endpoint, Body: rendered, Auth: auth}
+		request.URL, request.Body = spec.Endpoint, rendered
 	}
-	return TraceRequest{Role: role, Page: page, Method: method, URL: spec.Endpoint + rendered, Auth: auth}
+	return request
+}
+
+// clientAuthPlacement derives where the optional personal key rides from the
+// ClientAuth AuthStyle: a header or a query parameter, never a bearer.
+func clientAuthPlacement(spec sdk.ScraperSpec) AuthPlacement {
+	client := spec.ClientAuth
+	if spec.AuthRef == "" || client == nil || client.AuthRef == "" {
+		return AuthPlacement{}
+	}
+	if name, ok := strings.CutPrefix(client.AuthStyle, "header:"); ok {
+		return AuthPlacement{Location: "header", Name: name}
+	}
+	if name, ok := strings.CutPrefix(client.AuthStyle, "query:"); ok {
+		return AuthPlacement{Location: "query", Name: name, InURL: true}
+	}
+	return AuthPlacement{}
 }
 
 // authPlacement derives where the AuthRef secret rides from the spec's AuthStyle.
@@ -707,6 +739,8 @@ func scraperTraceViolations(want, got ScraperTrace) []string {
 	violations = append(violations, mapViolations("field", want.Fields, got.Fields)...)
 	violations = append(violations, mapViolations("artwork", want.Artwork, got.Artwork)...)
 	violations = append(violations, candidateViolations(want.Candidates, got.Candidates)...)
+	violations = append(violations, mapViolations("entity field", want.EntityFields, got.EntityFields)...)
+	violations = append(violations, mapViolations("entity artwork", want.EntityArtwork, got.EntityArtwork)...)
 	if want.Containers != nil {
 		violations = append(violations, containerViolations(want.Containers, got.Containers)...)
 	}
@@ -740,6 +774,9 @@ func requestFieldViolations(i int, want, got TraceRequest) []string {
 	check("page", strconv.Itoa(want.Page), strconv.Itoa(got.Page))
 	if want.Auth != got.Auth {
 		violations = append(violations, fmt.Sprintf("request[%d] auth-placement: got %+v, want %+v", i, got.Auth, want.Auth))
+	}
+	if want.ClientAuth != got.ClientAuth {
+		violations = append(violations, fmt.Sprintf("request[%d] client-auth-placement: got %+v, want %+v", i, got.ClientAuth, want.ClientAuth))
 	}
 	return violations
 }

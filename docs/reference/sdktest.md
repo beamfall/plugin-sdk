@@ -437,6 +437,12 @@ type ScraperTrace struct {
 	// order. It is graded only when the vector's Want sets it (non-nil), so
 	// vectors frozen before container traces existed keep passing.
 	Containers []TraceContainer
+	// EntityFields and EntityArtwork are an entity-keyed enricher's emitted
+	// Entity field and artwork-slot values: its EntityEnrichment maps
+	// resolved against the lookup document, artwork composed as ArtworkMap
+	// is. Both are nil for an ordinary scraper.
+	EntityFields  map[string]string
+	EntityArtwork map[string]string
 }
 ```
 
@@ -561,6 +567,10 @@ type TraceRequest struct {
 	// Auth is where the AuthRef secret rides on this request; the login exchange
 	// carries no Auth (it mints the token).
 	Auth AuthPlacement
+	// ClientAuth is where the optional personal ClientAuth key rides beside
+	// Auth when the owner has set it; zero without a ClientAuth declaration
+	// and on the login exchange.
+	ClientAuth AuthPlacement
 }
 ```
 
