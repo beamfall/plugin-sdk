@@ -1779,6 +1779,16 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.7.8: entity enrichment, client auth and setup credentials
+
+The `v0.7.8` patch (CORE-3243, CORE-4191, CORE-4265, CORE-4276) is a module
+patch that leaves `const Version` at `0.7.1`. It adds `ScraperSpec.EntityEnrichment`
+and `ArtworkPrecedence`, `ScraperSpec.ClientAuth`, `LibrarySetupField.Credential`
+with `CredentialHelp.SignupURL`, `Bundle.HomeRows` and the `subscription-new`
+Source kind. A bundle that uses none of them serializes and validates exactly
+as under `v0.7.7`, so no plugin ceiling moves; core pins `v0.7.8` first, then
+a plugin that adopts any of them pins `v0.7.8`.
+
 ## v0.7.7: release-aware child apply
 
 The `v0.7.7` patch (CORE-3814) is a module patch that leaves `const Version`

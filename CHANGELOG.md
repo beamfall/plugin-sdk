@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.7.8
 
+- Module patch: `const Version` stays `"0.7.1"`; the changes are additive and
+  source-compatible (CORE-3243, CORE-4191, CORE-4265, CORE-4276). Plugin
+  ceilings do not move.
 - Adds `LibrarySetupField.Credential` (`*SetupCredential`): a secret setup
   field declared as an API credential (CORE-4276, CORE-4274 T1). `Ref` names
   the host's server credential store entry, `Scope` is `server` (one value
