@@ -82,8 +82,8 @@
   {
     "consumerID": "podcasts",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "7bdbc54a4afea0b288f8d029bee26d04c4d68d48",
-    "consumerDigest": "sha256:beb6aa4e84ab8dd63c6144bca4f5073679bf89825823c3a9e6de9428800c6c27",
+    "consumerRevision": "d927d70ffb2c4643b5d19a0575b2b876a65ec27f",
+    "consumerDigest": "sha256:69471fa02f56d427b40f1d84379a0f446d61892089d03ffe92bb5291c0acaf5d",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
