@@ -1130,6 +1130,14 @@ func ValidateLibrarySetupInput(spec LibrarySetupSpec, input LibrarySetupInput) e
 
 ValidateLibrarySetupInput checks input against spec: folder bounds, unknown and duplicate fields, required fields, value shapes, URL schemes, patterns, lengths, item counts and option membership. Fields hidden by VisibleWhen are neither required nor accepted. It returns a \*LibrarySetupError, whose refusals never quote a value, or nil.
 
+## func ValidateLibraryTypeListings
+
+```go
+func ValidateLibraryTypeListings(specs []LibraryTypeSpec) error
+```
+
+ValidateLibraryTypeListings checks what a listing of library types carries without its bundle: at most MaxLibraryTypes types, unique lowercase-slug IDs, a display name and a matching one-line description, an icon from LibraryIcons, a group from LibraryGroups, a lowercase-slug family scope when set, and a Setup.Kind from LibrarySetupKinds. It ignores the setup's folders and fields. ValidateBundle applies it to Bundle.LibraryTypes before checking family scopes against Bundle.FamilyScopes and the full setup; the signed catalog index applies it to the listings it carries.
+
 ## func ValidateLookupByIDTemplates
 
 ```go

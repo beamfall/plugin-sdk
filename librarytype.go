@@ -714,9 +714,87 @@ func setupURLValid(raw string) bool {
 	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Hostname() != ""
 }
 
+// ValidateLibraryTypeListings checks what a listing of library types carries
+// without its bundle: at most MaxLibraryTypes types, unique lowercase-slug
+// IDs, a display name and a matching one-line description, an icon from
+// LibraryIcons, a group from LibraryGroups, a lowercase-slug family scope when
+// set, and a Setup.Kind from LibrarySetupKinds. It ignores the setup's folders
+// and fields. ValidateBundle applies it to Bundle.LibraryTypes before checking
+// family scopes against Bundle.FamilyScopes and the full setup; the signed
+// catalog index applies it to the listings it carries.
+func ValidateLibraryTypeListings(specs []LibraryTypeSpec) error {
+	if len(specs) > MaxLibraryTypes {
+		return fmt.Errorf("declares %d library types, at most %d", len(specs), MaxLibraryTypes)
+	}
+	seen := map[string]bool{}
+	for _, spec := range specs {
+		if seen[spec.ID] {
+			return fmt.Errorf("duplicate library type %q", spec.ID)
+		}
+		seen[spec.ID] = true
+		if err := validateLibraryTypeListing(spec); err != nil {
+			return fmt.Errorf("library type %q: %w", spec.ID, err)
+		}
+	}
+	return nil
+}
+
+func validateLibraryTypeListing(spec LibraryTypeSpec) error {
+	if !bundleSlugPattern.MatchString(spec.ID) {
+		return fmt.Errorf("id must be a lowercase slug")
+	}
+	if strings.TrimSpace(spec.DisplayName.Resolve("")) == "" {
+		return fmt.Errorf("display name is required")
+	}
+	if err := validateLocaleString(spec.DisplayName); err != nil {
+		return fmt.Errorf("display name: %w", err)
+	}
+	if strings.TrimSpace(spec.Description.Resolve("")) == "" {
+		return fmt.Errorf("description is required")
+	}
+	if err := validateLocaleString(spec.Description); err != nil {
+		return fmt.Errorf("description: %w", err)
+	}
+	for tag, text := range spec.Description {
+		if utf8.RuneCountInString(text) > MaxLibraryTypeDescriptionRunes {
+			return fmt.Errorf("description for %q exceeds %d characters", tag, MaxLibraryTypeDescriptionRunes)
+		}
+	}
+	for tag := range spec.DisplayName {
+		if _, ok := spec.Description[tag]; !ok {
+			return fmt.Errorf("description has no %q entry to match the display name", tag)
+		}
+	}
+	for tag := range spec.Description {
+		if _, ok := spec.DisplayName[tag]; !ok {
+			return fmt.Errorf("display name has no %q entry to match the description", tag)
+		}
+	}
+	if !slices.Contains(LibraryIcons(), spec.Icon) {
+		return fmt.Errorf("icon %q is not in {%s}", spec.Icon, strings.Join(LibraryIcons(), ", "))
+	}
+	if !slices.Contains(libraryGroups, spec.Group) {
+		return fmt.Errorf("group %q is not in {%s}", spec.Group, strings.Join(libraryGroups, ", "))
+	}
+	if spec.FamilyScope != "" && !bundleSlugPattern.MatchString(spec.FamilyScope) {
+		return fmt.Errorf("family scope %q must be a lowercase slug", spec.FamilyScope)
+	}
+	if err := validateLibrarySetupKind(spec.Setup.Kind); err != nil {
+		return fmt.Errorf("setup: %w", err)
+	}
+	return nil
+}
+
+func validateLibrarySetupKind(kind string) error {
+	if !slices.Contains(librarySetupKinds, kind) {
+		return fmt.Errorf("kind %q is not in {%s}", kind, strings.Join(librarySetupKinds, ", "))
+	}
+	return nil
+}
+
 func validateLibraryTypes(bundle Bundle) error {
-	if len(bundle.LibraryTypes) > MaxLibraryTypes {
-		return fmt.Errorf("plugin %s: declares %d library types, at most %d", bundle.ID, len(bundle.LibraryTypes), MaxLibraryTypes)
+	if err := ValidateLibraryTypeListings(bundle.LibraryTypes); err != nil {
+		return fmt.Errorf("plugin %s: %w", bundle.ID, err)
 	}
 	searchable := map[string]bool{}
 	for _, importer := range bundle.Importers {
@@ -727,50 +805,9 @@ func validateLibraryTypes(bundle Bundle) error {
 			searchable[scraper.ID] = true
 		}
 	}
-	seen := map[string]bool{}
 	for _, spec := range bundle.LibraryTypes {
 		where := fmt.Sprintf("plugin %s: library type %q", bundle.ID, spec.ID)
-		if !bundleSlugPattern.MatchString(spec.ID) {
-			return fmt.Errorf("%s: id must be a lowercase slug", where)
-		}
-		if seen[spec.ID] {
-			return fmt.Errorf("plugin %s: duplicate library type %q", bundle.ID, spec.ID)
-		}
-		seen[spec.ID] = true
-		if strings.TrimSpace(spec.DisplayName.Resolve("")) == "" {
-			return fmt.Errorf("%s: display name is required", where)
-		}
-		if err := validateLocaleString(spec.DisplayName); err != nil {
-			return fmt.Errorf("%s: display name: %w", where, err)
-		}
-		if strings.TrimSpace(spec.Description.Resolve("")) == "" {
-			return fmt.Errorf("%s: description is required", where)
-		}
-		if err := validateLocaleString(spec.Description); err != nil {
-			return fmt.Errorf("%s: description: %w", where, err)
-		}
-		for tag, text := range spec.Description {
-			if utf8.RuneCountInString(text) > MaxLibraryTypeDescriptionRunes {
-				return fmt.Errorf("%s: description for %q exceeds %d characters", where, tag, MaxLibraryTypeDescriptionRunes)
-			}
-		}
-		for tag := range spec.DisplayName {
-			if _, ok := spec.Description[tag]; !ok {
-				return fmt.Errorf("%s: description has no %q entry to match the display name", where, tag)
-			}
-		}
-		for tag := range spec.Description {
-			if _, ok := spec.DisplayName[tag]; !ok {
-				return fmt.Errorf("%s: display name has no %q entry to match the description", where, tag)
-			}
-		}
-		if !slices.Contains(LibraryIcons(), spec.Icon) {
-			return fmt.Errorf("%s: icon %q is not in {%s}", where, spec.Icon, strings.Join(LibraryIcons(), ", "))
-		}
-		if !slices.Contains(libraryGroups, spec.Group) {
-			return fmt.Errorf("%s: group %q is not in {%s}", where, spec.Group, strings.Join(libraryGroups, ", "))
-		}
-		if spec.FamilyScope != "" && !bundle.FamilyScopeValid(spec.FamilyScope) {
+		if !bundle.FamilyScopeValid(spec.FamilyScope) {
 			return fmt.Errorf("%s: family scope %q is not declared in FamilyScopes", where, spec.FamilyScope)
 		}
 		if err := validateLibrarySetupSpec(spec.Setup, searchable); err != nil {
@@ -781,8 +818,8 @@ func validateLibraryTypes(bundle Bundle) error {
 }
 
 func validateLibrarySetupSpec(setup LibrarySetupSpec, searchable map[string]bool) error {
-	if !slices.Contains(librarySetupKinds, setup.Kind) {
-		return fmt.Errorf("kind %q is not in {%s}", setup.Kind, strings.Join(librarySetupKinds, ", "))
+	if err := validateLibrarySetupKind(setup.Kind); err != nil {
+		return err
 	}
 	r := setup.Folders
 	switch {

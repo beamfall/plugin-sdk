@@ -41,6 +41,13 @@ the following, fail-closed:
 - a policy that is unsigned, altered or issued after the index;
 - a digest mismatch.
 
+**Library type listings (schema version 3).** A v3 entry may carry `library_types`: one listing per
+library type the release declares (id, display name, description, icon, group, family scope and
+setup kind; `catalogindex.LibraryTypesFromBundle` builds them from the bundle). The registry
+signature covers them and `ParseAndVerify` checks them with the bundle's own library type rules.
+They carry no setup fields, defaults or secrets. A v2 entry carries none, and verifiers older than
+v3 reject a v3 document, so sign v2 while any consumer still runs one.
+
 **Who the policy reviewer is.** The policy reviewer is whoever the catalog operator's signed policy
 names. For Beamfall that is the owner. The SDK hard-codes no reviewer. An attestation records the
 named reviewer's decision under that policy. It is not a legal opinion, and nothing in this

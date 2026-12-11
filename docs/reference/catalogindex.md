@@ -15,10 +15,16 @@ const DispositionApproved = "approved"
 DispositionApproved is the only rights-attestation disposition that admits an entry. Any other value is rejected.
 
 ```go
-const SchemaVersion = 2
+const SchemaVersion = 3
 ```
 
-SchemaVersion is the only catalog index schema ParseAndVerify accepts. Version 2 adds the signed legal metadata (licence, notices, source, provenance, rights attestation) and the embedded licence policy; version 1 documents carry none of it and are rejected with ErrLegacySchema.
+SchemaVersion is the catalog index schema this package writes. Version 3 adds Entry.LibraryTypes, the signed listing of each plugin's library types. ParseAndVerify accepts version 3 and SchemaVersionV2.
+
+```go
+const SchemaVersionV2 = 2
+```
+
+SchemaVersionV2 is the previous schema, which ParseAndVerify still accepts. Version 2 added the signed legal metadata (licence, notices, source, provenance, rights attestation) and the embedded licence policy. A version 2 entry carries no LibraryTypes. Verifiers older than version 3 reject a version 3 document, so a producer that must serve them signs version 2. Version 1 documents carry no legal metadata and are rejected with ErrLegacySchema.
 
 ## Variables
 
@@ -108,10 +114,14 @@ type Entry struct {
 	ArtifactSHA256 string `json:"artifact_sha256"`
 	DeliveryRef    string `json:"delivery_ref"`
 	Legal          Legal  `json:"legal"`
+	// LibraryTypes lists the library types the release declares (schema
+	// version 3; see LibraryTypesFromBundle), so a host can offer a type
+	// before its plugin is installed. Empty for a plugin that declares none.
+	LibraryTypes []LibraryTypeEntry `json:"library_types,omitempty"`
 }
 ```
 
-Entry is one plugin release in the catalog. Every field, including Legal, is covered by the registry signature.
+Entry is one plugin release in the catalog. Every field, including Legal and LibraryTypes, is covered by the registry signature.
 
 ### func Filter
 
@@ -163,7 +173,7 @@ Index is the signed catalog payload. PolicySHA256 binds the index to the licence
 func ParseAndVerify(raw []byte, roots map[string]ed25519.PublicKey, lastKnownSequence uint64) (Index, error)
 ```
 
-ParseAndVerify decodes a complete static catalog, verifies it against caller- supplied bundled roots, and rejects equal or older publications. It verifies, in order: the schema version, the sequence, the registry signature over the index (which covers the policy digest and every entry's legal fields), the embedded licence policy's own signature and its digest binding, and then every entry's legal metadata against that policy. Any failure returns an empty Index.
+ParseAndVerify decodes a complete static catalog, verifies it against caller- supplied bundled roots, and rejects equal or older publications. It verifies, in order: the schema version (SchemaVersion or SchemaVersionV2), the sequence, each entry's release fields and library type listings, the registry signature over the index (which covers the policy digest and every entry's legal fields and library types), the embedded licence policy's own signature and its digest binding, and then every entry's legal metadata against that policy. Any failure returns an empty Index.
 
 ### func ParseAndVerifyWithOptions
 
@@ -202,6 +212,37 @@ type Legal struct {
 ```
 
 Legal is the licensing, notice, provenance and rights metadata every catalog entry carries. All digests are lowercase hex SHA-256 of the exact bytes they name.
+
+## type LibraryTypeEntry
+
+```go
+type LibraryTypeEntry struct {
+	// ID is the type's lowercase slug, unique within the plugin.
+	ID string `json:"id"`
+	// DisplayName is the card title.
+	DisplayName sdk.LocaleString `json:"display_name"`
+	// Description is the one-line card description.
+	Description sdk.LocaleString `json:"description"`
+	// Icon names an entry of sdk.LibraryIcons.
+	Icon string `json:"icon"`
+	// Group is an entry of sdk.LibraryGroups.
+	Group string `json:"group"`
+	// FamilyScope is the family scope a Library of this type takes, if any.
+	FamilyScope string `json:"family_scope,omitempty"`
+	// SetupKind is the type's Setup.Kind, an entry of sdk.LibrarySetupKinds.
+	SetupKind string `json:"setup_kind"`
+}
+```
+
+LibraryTypeEntry is the catalog listing of one library type a plugin declares (sdk.LibraryTypeSpec, ADR-0248): the fields a host needs to offer the type before the plugin is installed. It carries no setup fields, defaults or secrets; the setup itself comes from the installed bundle.
+
+### func LibraryTypesFromBundle
+
+```go
+func LibraryTypesFromBundle(bundle sdk.Bundle) []LibraryTypeEntry
+```
+
+LibraryTypesFromBundle returns the catalog listings of bundle.LibraryTypes, in declaration order, for a catalog builder to set on the release's Entry. It returns nil for a bundle that declares no library types.
 
 ## type Notice
 

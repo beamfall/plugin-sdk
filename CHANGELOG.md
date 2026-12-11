@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- `catalogindex` schema version 3 (CORE-4273, ADR-0248 D3): `Entry.LibraryTypes`
+  (`[]LibraryTypeEntry`, JSON `library_types`, omitted when empty) lists each
+  library type a release declares: `id`, `display_name`, `description`,
+  `icon`, `group`, `family_scope` and `setup_kind`, with no setup fields,
+  defaults or secrets. The registry signature covers it, and verification
+  applies the same rules `ValidateBundle` applies to `Bundle.LibraryTypes`.
+  `LibraryTypesFromBundle` builds the listings from a bundle.
+- `SchemaVersion` is now 3. `ParseAndVerify` still accepts schema version 2
+  (`SchemaVersionV2`) documents, whose entries must carry no library types;
+  existing v2 documents verify byte-for-byte unchanged. Verifiers from
+  `v0.7.8` and earlier reject a v3 document (unknown field `library_types`),
+  so a producer serving them keeps signing v2.
+- Adds `ValidateLibraryTypeListings`: the bundle-independent library type
+  checks (count, unique slug IDs, display name and description, icon, group,
+  family scope slug, setup kind). `ValidateBundle` and `catalogindex` both use
+  it; bundle validation is unchanged.
+
 ## v0.7.8
 
 - Module patch: `const Version` stays `"0.7.1"`; the changes are additive and

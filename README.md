@@ -138,7 +138,9 @@ to its own storage on its side of the boundary.
 
 The plugin catalog currently admits first-party plugins only. Each catalog index entry carries
 signed licence, notice, source, provenance and rights-attestation metadata. These are verified
-against a licence policy that the catalog operator signs. The SDK ships no production policy. See
+against a licence policy that the catalog operator signs. Schema version 3 entries also list the
+release's library types (display fields and setup kind only), so a host can offer a type before the
+plugin is installed. The SDK ships no production policy. See
 the [registry admission runbook](docs/registry-admission-runbook.md) for what admission checks.
 
 ## Documentation

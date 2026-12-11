@@ -31,8 +31,13 @@ func legacyRoots(t testing.TB) map[string]ed25519.PublicKey {
 	return map[string]ed25519.PublicKey{"catalog-fixture-1": pub}
 }
 
+// v2Doc builds the schema version 2 fixture: no entry carries library types.
+func v2Doc(t testing.TB) []byte {
+	return buildDoc(t, fixtureOpts{index: func(i *Index) { i.SchemaVersion = SchemaVersionV2 }})
+}
+
 func TestV2FixtureIsReproducible(t *testing.T) {
-	want := append(buildDoc(t, fixtureOpts{}), '\n')
+	want := append(v2Doc(t), '\n')
 	if *updateFixture {
 		if err := os.WriteFile(v2FixturePath, want, 0o600); err != nil {
 			t.Fatal(err)
@@ -562,9 +567,9 @@ func TestUnknownSchemaAndUnknownKeyFailClosed(t *testing.T) {
 	if _, err := ParseAndVerify(raw, nil, 0); !errors.Is(err, ErrUnknownKey) {
 		t.Fatalf("unknown key error = %v", err)
 	}
-	mutated := bytes.Replace(raw, []byte(`"schema_version":2`), []byte(`"schema_version":3`), 1)
+	mutated := bytes.Replace(raw, []byte(`"schema_version":3`), []byte(`"schema_version":4`), 1)
 	if bytes.Equal(mutated, raw) {
-		t.Fatal("fixture has no schema_version 2")
+		t.Fatal("fixture has no schema_version 3")
 	}
 	if _, err := ParseAndVerify(mutated, fixtureRoots(), 0); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("schema error = %v", err)
@@ -587,7 +592,12 @@ func FuzzParseAndVerify(f *testing.F) {
 	if err != nil {
 		f.Fatal(err)
 	}
+	v3, err := os.ReadFile(v3FixturePath)
+	if err != nil {
+		f.Fatal(err)
+	}
 	f.Add(raw)
+	f.Add(v3)
 	f.Add(legacy)
 	f.Add([]byte(`{"index":null}`))
 	f.Add([]byte("not json"))

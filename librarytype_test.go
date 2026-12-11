@@ -144,6 +144,54 @@ func TestValidateBundleRefusesBadLibraryTypes(t *testing.T) {
 	}
 }
 
+// TestValidateLibraryTypeListings covers the bundle-independent checks the
+// signed catalog index shares with ValidateBundle: setup fields are ignored,
+// a family scope needs only to be a slug, and everything else is refused as a
+// bundle would refuse it.
+func TestValidateLibraryTypeListings(t *testing.T) {
+	listing := func() LibraryTypeSpec {
+		spec := feedType()
+		spec.FamilyScope = "episodes"
+		spec.Setup = LibrarySetupSpec{Kind: spec.Setup.Kind}
+		return spec
+	}
+	if err := ValidateLibraryTypeListings([]LibraryTypeSpec{listing(), providerType()}); err != nil {
+		t.Fatalf("valid listings refused: %v", err)
+	}
+	if err := ValidateLibraryTypeListings(nil); err != nil {
+		t.Fatalf("no listings refused: %v", err)
+	}
+	cases := map[string]struct {
+		mutate func(*LibraryTypeSpec)
+		want   string
+	}{
+		"bad id":        {func(s *LibraryTypeSpec) { s.ID = "Pods" }, "id must be a lowercase slug"},
+		"no name":       {func(s *LibraryTypeSpec) { s.DisplayName = nil }, "display name is required"},
+		"unknown icon":  {func(s *LibraryTypeSpec) { s.Icon = "rocket" }, `icon "rocket"`},
+		"unknown group": {func(s *LibraryTypeSpec) { s.Group = "cloud" }, `group "cloud"`},
+		"scope slug":    {func(s *LibraryTypeSpec) { s.FamilyScope = "Films" }, `family scope "Films" must be a lowercase slug`},
+		"unknown kind":  {func(s *LibraryTypeSpec) { s.Setup.Kind = "stream" }, `setup: kind "stream"`},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			spec := listing()
+			tc.mutate(&spec)
+			err := ValidateLibraryTypeListings([]LibraryTypeSpec{spec})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	dup := ValidateLibraryTypeListings([]LibraryTypeSpec{listing(), listing()})
+	if dup == nil || !strings.Contains(dup.Error(), `duplicate library type "podcasts"`) {
+		t.Fatalf("duplicate error = %v", dup)
+	}
+	many := make([]LibraryTypeSpec, MaxLibraryTypes+1)
+	if err := ValidateLibraryTypeListings(many); err == nil || !strings.Contains(err.Error(), "at most") {
+		t.Fatalf("too many error = %v", err)
+	}
+}
+
 func TestValidateBundleLibrarySetupSearch(t *testing.T) {
 	cases := []struct {
 		name    string

@@ -30,11 +30,19 @@ import (
 	"github.com/beamfall/plugin-sdk/internal/semver"
 )
 
-// SchemaVersion is the only catalog index schema ParseAndVerify accepts.
-// Version 2 adds the signed legal metadata (licence, notices, source,
-// provenance, rights attestation) and the embedded licence policy; version 1
-// documents carry none of it and are rejected with ErrLegacySchema.
-const SchemaVersion = 2
+// SchemaVersion is the catalog index schema this package writes. Version 3
+// adds Entry.LibraryTypes, the signed listing of each plugin's library types.
+// ParseAndVerify accepts version 3 and SchemaVersionV2.
+const SchemaVersion = 3
+
+// SchemaVersionV2 is the previous schema, which ParseAndVerify still accepts.
+// Version 2 added the signed legal metadata (licence, notices, source,
+// provenance, rights attestation) and the embedded licence policy. A version 2
+// entry carries no LibraryTypes. Verifiers older than version 3 reject a
+// version 3 document, so a producer that must serve them signs version 2.
+// Version 1 documents carry no legal metadata and are rejected with
+// ErrLegacySchema.
+const SchemaVersionV2 = 2
 
 // legacySchemaVersion is the pre-legal schema. It is never admitted; see
 // MigrateV1.
@@ -67,8 +75,8 @@ type VerifyOptions struct {
 	AllowThirdParty bool
 }
 
-// Entry is one plugin release in the catalog. Every field, including Legal,
-// is covered by the registry signature.
+// Entry is one plugin release in the catalog. Every field, including Legal
+// and LibraryTypes, is covered by the registry signature.
 type Entry struct {
 	PluginID       string `json:"plugin_id"`
 	Version        string `json:"version"`
@@ -77,6 +85,10 @@ type Entry struct {
 	ArtifactSHA256 string `json:"artifact_sha256"`
 	DeliveryRef    string `json:"delivery_ref"`
 	Legal          Legal  `json:"legal"`
+	// LibraryTypes lists the library types the release declares (schema
+	// version 3; see LibraryTypesFromBundle), so a host can offer a type
+	// before its plugin is installed. Empty for a plugin that declares none.
+	LibraryTypes []LibraryTypeEntry `json:"library_types,omitempty"`
 }
 
 // Index is the signed catalog payload. PolicySHA256 binds the index to the
@@ -117,8 +129,10 @@ var (
 
 // ParseAndVerify decodes a complete static catalog, verifies it against caller-
 // supplied bundled roots, and rejects equal or older publications. It verifies,
-// in order: the schema version, the sequence, the registry signature over the
-// index (which covers the policy digest and every entry's legal fields), the
+// in order: the schema version (SchemaVersion or SchemaVersionV2), the
+// sequence, each entry's release fields and library type listings, the
+// registry signature over the index (which covers the policy digest and every
+// entry's legal fields and library types), the
 // embedded licence policy's own signature and its digest binding, and then
 // every entry's legal metadata against that policy. Any failure returns an
 // empty Index.
@@ -202,7 +216,7 @@ func Filter(index Index, pluginIDs map[string]struct{}) []Entry {
 }
 
 func validateWithOptions(index Index, opts VerifyOptions) error {
-	if index.SchemaVersion != SchemaVersion || index.Sequence == 0 || index.IssuedAt.IsZero() || !isSHA256(index.PolicySHA256) {
+	if (index.SchemaVersion != SchemaVersion && index.SchemaVersion != SchemaVersionV2) || index.Sequence == 0 || index.IssuedAt.IsZero() || !isSHA256(index.PolicySHA256) {
 		return ErrInvalid
 	}
 	seenIDs := make(map[string]struct{}, len(index.Entries))
@@ -214,6 +228,9 @@ func validateWithOptions(index Index, opts VerifyOptions) error {
 			}
 		} else if _, ok := firstPartyPluginIDs[entry.PluginID]; !ok {
 			return ErrInvalid
+		}
+		if index.SchemaVersion == SchemaVersionV2 && len(entry.LibraryTypes) > 0 {
+			return fmt.Errorf("%w: plugin %s: library types need schema version %d", ErrInvalid, entry.PluginID, SchemaVersion)
 		}
 		if err := validateEntry(entry); err != nil {
 			return err
@@ -230,7 +247,8 @@ func validateWithOptions(index Index, opts VerifyOptions) error {
 	return nil
 }
 
-// validateEntry checks one entry's release fields (not its legal metadata).
+// validateEntry checks one entry's release fields and library type listings
+// (not its legal metadata).
 func validateEntry(entry Entry) error {
 	for _, value := range []string{entry.PluginID, entry.Version, entry.ArtifactSHA256, entry.DeliveryRef} {
 		if strings.TrimSpace(value) == "" {
@@ -249,7 +267,7 @@ func validateEntry(entry Entry) error {
 		(entry.SDKFloor != "" && entry.SDKCeiling != "" && semver.Compare(entry.SDKFloor, entry.SDKCeiling) > 0) {
 		return ErrInvalid
 	}
-	return nil
+	return validateLibraryTypes(entry)
 }
 
 // isSHA256 reports whether value is a lowercase hex SHA-256 digest.
