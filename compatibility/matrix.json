@@ -32,8 +32,8 @@
   {
     "consumerID": "filmtv",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "6c94436d38e1078f8e5084c2c686b41a4e19c967",
-    "consumerDigest": "sha256:0430e04b93e6ea05b3245c948d148f7e78b15c001f51d5420bd9108de524c965",
+    "consumerRevision": "d35a887f24096eb528460102a1df046c71ee942a",
+    "consumerDigest": "sha256:4088f999902a9e1429c14dab3647047128842121248868ac5c6e44946dd93efd",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
