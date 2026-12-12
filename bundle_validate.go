@@ -1679,6 +1679,14 @@ func validateAttribution(a *Attribution) error {
 	if err := validateLocaleString(a.Text); err != nil {
 		return fmt.Errorf("text: %w", err)
 	}
+	if err := validateLocaleString(a.Notice); err != nil {
+		return fmt.Errorf("notice: %w", err)
+	}
+	for tag, value := range a.Notice {
+		if len(value) > MaxAttributionNoticeBytes {
+			return fmt.Errorf("notice %q exceeds %d bytes", tag, MaxAttributionNoticeBytes)
+		}
+	}
 	u, err := url.Parse(a.URL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
 		return fmt.Errorf("link %q must be an absolute https URL", a.URL)

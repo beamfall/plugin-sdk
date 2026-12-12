@@ -4,10 +4,7 @@
 
 `ScraperSpec.EntityEnrichment` SHALL declare an http-json lookup keyed by the value of a field
 declared on a declared Entity kind of any archetype, mapping the lookup document onto that kind's
-declared fields and onto any `ArtworkSlots` slot. Bundle validation SHALL reject an enricher that
-declares a search, lookup-by-ID, item or child template, Media field or artwork maps, EntityMaps,
-an undeclared kind, key field or mapped field, an unknown slot, a blank or list path, a map that
-rewrites its key field, no mapping at all, or artwork without an `Attribution`.
+declared fields and onto any `ArtworkSlots` slot.
 
 #### Scenario: Artist artwork from a MusicBrainz-keyed source
 
@@ -19,6 +16,28 @@ rewrites its key field, no mapping at all, or artwork without an `Attribution`.
 
 - **WHEN** an enricher declares a `SearchTemplate`
 - **THEN** bundle validation returns an error
+
+### Requirement: Entity enrichers reject unrelated templates and maps
+
+Bundle validation SHALL reject an enricher that declares a search, lookup-by-ID, item or child
+template, Media field or artwork maps, or EntityMaps.
+
+#### Scenario: Enricher declares Media field maps
+
+- **WHEN** an enricher declares Media field maps or EntityMaps
+- **THEN** bundle validation returns an error
+
+### Requirement: Entity enrichers reject undeclared or incomplete mappings
+
+Bundle validation SHALL reject an enricher with an undeclared kind, key field or mapped field, an
+unknown slot, a blank or list path, a map that rewrites its key field, no mapping at all, or
+artwork without an `Attribution`.
+
+#### Scenario: Artwork without attribution
+
+- **WHEN** an enricher maps artwork and declares no `Attribution`
+- **THEN** bundle validation returns an error
+
 
 ### Requirement: Enrichment sources declare their artwork order
 
