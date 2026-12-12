@@ -89,6 +89,12 @@ type ForeignItem struct {
 	// (non-rule-driven) collection/playlist, applied when the run includes the
 	// collections category. Zero value = no membership.
 	CollectionMember CollectionMember
+	// Favorite is true when the source marks this file-keyed item as a
+	// favorite for the target Profile (Jellyfin/Emby IsFavorite). It is
+	// distinct from ItemState.Starred, which stays feed-keyed (FeedURL+GUID)
+	// for podcasts. The zero value means no favorite was recorded, so a source
+	// that predates the field is unchanged.
+	Favorite bool
 }
 
 // Rating is one imported per-Profile numeric rating ("Numeric
