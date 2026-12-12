@@ -277,6 +277,12 @@ const FeatureParty = "party"
 FeatureParty is the Bundle.FeatureEligibility capability that lets core run a party session (a shared request rotation with guests and stage screens, ADR-0237) over Libraries bound to the declaring plugin.
 
 ```go
+const MaxAttributionNoticeBytes = 512
+```
+
+MaxAttributionNoticeBytes bounds one locale value of an Attribution Notice.
+
+```go
 const MaxChildDetails = 4
 ```
 
@@ -1239,6 +1245,11 @@ Validate checks one provenance component.
 type Attribution struct {
 	Text LocaleString
 	URL  string
+	// Notice is the optional provider-mandated sentence (for example TMDB's
+	// "uses the TMDB API but is not endorsed or certified by TMDB"), a locale
+	// map with an "en" anchor, shown with the credit where the provider's terms
+	// ask for it. Empty means the provider mandates none.
+	Notice LocaleString
 }
 ```
 
@@ -1522,6 +1533,15 @@ type Candidate struct {
 	// but it must never let a wrong-title or wrong-year candidate outrank a
 	// right one.
 	Popularity float64
+	// OriginCountries are the ISO 3166-1 alpha-2 codes of the candidate's
+	// origin (e.g. "US", "GB"), nil when the source carries none. A scorer may
+	// use them to separate same-title series from different countries; they
+	// never replace a title or year match.
+	OriginCountries []string
+	// SeasonCount is the number of seasons the source reports for a serial
+	// candidate, 0 when it carries none. Like OriginCountries it is a
+	// tie-breaker input only.
+	SeasonCount int
 }
 ```
 
@@ -2251,6 +2271,12 @@ type ForeignItem struct {
 	// (non-rule-driven) collection/playlist, applied when the run includes the
 	// collections category. Zero value = no membership.
 	CollectionMember CollectionMember
+	// Favorite is true when the source marks this file-keyed item as a
+	// favorite for the target Profile (Jellyfin/Emby IsFavorite). It is
+	// distinct from ItemState.Starred, which stays feed-keyed (FeedURL+GUID)
+	// for podcasts. The zero value means no favorite was recorded, so a source
+	// that predates the field is unchanged.
+	Favorite bool
 }
 ```
 

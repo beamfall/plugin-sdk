@@ -1,5 +1,20 @@
 # Changelog
 
+## v0.7.10
+
+- Module patch: `const Version` stays `"0.7.1"`; the changes are additive and
+  source-compatible (CORE-4053, CORE-2895, CORE-1447, CORE-1314). Plugin
+  ceilings do not move.
+- `Attribution.Notice` (`LocaleString`, optional, each value at most
+  `MaxAttributionNoticeBytes` = 512 bytes) carries a provider-mandated sentence
+  shown with the credit (CORE-1447). Empty means none.
+- `ForeignItem.Favorite` marks a file-keyed item as a source favorite
+  (Jellyfin/Emby `IsFavorite`); `ItemState.Starred` stays feed-keyed (CORE-2895).
+- `Candidate.OriginCountries` and `Candidate.SeasonCount` are tie-breaker
+  inputs for identification scorers (CORE-4053).
+- `sdktest` traces every login `SecretFields` key as `<secret>` in the login
+  body (CORE-1314).
+
 ## v0.7.9
 
 - Module patch: `const Version` stays `"0.7.1"`; the changes are additive and

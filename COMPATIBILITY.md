@@ -53,6 +53,16 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.7.10: scraper notice, file-keyed favourites, candidate origin and seasons
+
+The `v0.7.10` patch (CORE-4053, CORE-2895, CORE-1447, CORE-1314) is a module
+patch that leaves `const Version` at `0.7.1`. It adds `Attribution.Notice` and
+`MaxAttributionNoticeBytes`, `ForeignItem.Favorite`, `Candidate.OriginCountries`
+and `Candidate.SeasonCount`, and makes `sdktest` traces render every login
+secret key as `<secret>`. Every addition is optional with a zero value that
+behaves as under `v0.7.9`, so bundles serialize and validate as before and no
+plugin ceiling moves.
+
 ## v0.7.9: signed library type listings in the catalog index
 
 The `v0.7.9` patch (CORE-4273) is a module patch that leaves `const Version`
