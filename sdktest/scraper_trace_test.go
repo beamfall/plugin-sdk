@@ -464,3 +464,21 @@ func TestStringifyScalarLargeIntegers(t *testing.T) {
 		}
 	}
 }
+
+// TestScraperTraceLoginBodyRedactsExtraSecretFields: every secret key rides the login body as
+// <secret>, sorted, and no secret reference name or value appears (CORE-1314).
+func TestScraperTraceLoginBodyRedactsExtraSecretFields(t *testing.T) {
+	spec := sdk.ScraperSpec{
+		ID: "tvdb", Kind: "http-json", Endpoint: "https://tvdb.example.test",
+		AuthRef: "tvdb", AuthStyle: "login-bearer",
+		Login: &sdk.LoginSpec{
+			Path: "/login", SecretField: "apikey", TokenPath: "data.token",
+			SecretFields: map[string]string{"pin": "tvdb-pin"},
+		},
+		LookupTemplate: "/series/{id}",
+	}
+	got := CompileScraperTrace(spec, TraceInput{ID: "42"})
+	if want := `{"apikey":<secret>,"pin":<secret>}`; got.Requests[0].Body != want {
+		t.Errorf("login body = %q, want %q", got.Requests[0].Body, want)
+	}
+}

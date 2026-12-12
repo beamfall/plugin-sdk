@@ -261,8 +261,25 @@ func loginRequests(spec sdk.ScraperSpec) []TraceRequest {
 		Role:   "login",
 		Method: "POST",
 		URL:    spec.Endpoint + spec.Login.Path,
-		Body:   fmt.Sprintf("{%q:<secret>}", spec.Login.SecretField),
+		Body:   loginBody(spec.Login),
 	}}
+}
+
+// loginBody renders the login payload with every secret key (SecretField plus SecretFields) as
+// <secret>, in sorted key order, so a trace never carries a secret value (CORE-1314).
+func loginBody(login *sdk.LoginSpec) string {
+	keys := []string{login.SecretField}
+	for key := range login.SecretFields {
+		if key != login.SecretField {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+	parts := make([]string, len(keys))
+	for i, key := range keys {
+		parts[i] = fmt.Sprintf("%q:<secret>", key)
+	}
+	return "{" + strings.Join(parts, ",") + "}"
 }
 
 var searchHintPlaceholder = regexp.MustCompile(`\{hint\.[a-z0-9_]{1,32}\}`)
