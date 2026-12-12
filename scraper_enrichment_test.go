@@ -174,3 +174,23 @@ func TestEntityEnrichmentAdditive(t *testing.T) {
 		t.Fatalf("ValidateBundle rejected the unchanged bundle: %v", err)
 	}
 }
+
+// TestValidateBundleAttributionNotice: the optional provider notice is a
+// locale map with an "en" anchor and a bounded length.
+func TestValidateBundleAttributionNotice(t *testing.T) {
+	ok := enrichmentBundle()
+	ok.Scrapers[1].Attribution.Notice = L("Uses the Example API but is not endorsed by Example.")
+	if err := ValidateBundle(ok); err != nil {
+		t.Fatalf("ValidateBundle rejected a valid notice: %v", err)
+	}
+	noAnchor := enrichmentBundle()
+	noAnchor.Scrapers[1].Attribution.Notice = LocaleString{"de": "Hinweis"}
+	if err := ValidateBundle(noAnchor); err == nil || !strings.Contains(err.Error(), "notice") {
+		t.Fatalf("ValidateBundle = %v, want a notice refusal for a missing en anchor", err)
+	}
+	long := enrichmentBundle()
+	long.Scrapers[1].Attribution.Notice = L(strings.Repeat("x", MaxAttributionNoticeBytes+1))
+	if err := ValidateBundle(long); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("ValidateBundle = %v, want an oversize refusal", err)
+	}
+}

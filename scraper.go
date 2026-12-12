@@ -706,7 +706,15 @@ type EntityMap struct {
 type Attribution struct {
 	Text LocaleString
 	URL  string
+	// Notice is the optional provider-mandated sentence (for example TMDB's
+	// "uses the TMDB API but is not endorsed or certified by TMDB"), a locale
+	// map with an "en" anchor, shown with the credit where the provider's terms
+	// ask for it. Empty means the provider mandates none.
+	Notice LocaleString
 }
+
+// MaxAttributionNoticeBytes bounds one locale value of an Attribution Notice.
+const MaxAttributionNoticeBytes = 512
 
 // LoginSpec declares the "login-bearer" token exchange as pure data (the
 // TheTVDB v4 POST /login shape): the engine POSTs {SecretField: <secret>}
