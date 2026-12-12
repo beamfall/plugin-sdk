@@ -294,6 +294,15 @@ type Candidate struct {
 	// but it must never let a wrong-title or wrong-year candidate outrank a
 	// right one.
 	Popularity float64
+	// OriginCountries are the ISO 3166-1 alpha-2 codes of the candidate's
+	// origin (e.g. "US", "GB"), nil when the source carries none. A scorer may
+	// use them to separate same-title series from different countries; they
+	// never replace a title or year match.
+	OriginCountries []string
+	// SeasonCount is the number of seasons the source reports for a serial
+	// candidate, 0 when it carries none. Like OriginCountries it is a
+	// tie-breaker input only.
+	SeasonCount int
 }
 
 // MatchScorer scores how confidently one identification Candidate matches a
