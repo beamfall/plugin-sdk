@@ -737,9 +737,9 @@ $expected_output"
 }
 
 want='adult=plugin-adult
+archive=plugin-archive
 audiobook=plugin-audiobook
 enrichment=plugin-enrichment
-familyarchive=plugin-familyarchive
 filmtv=plugin-filmtv
 music=plugin-music
 photos=plugin-photos

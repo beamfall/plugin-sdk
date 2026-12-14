@@ -481,7 +481,7 @@ func TestShippedCatalogContainsOnlyFirstPartyPlugins(t *testing.T) {
 }
 
 func TestValidationRejectsNonFirstPartyPluginByDefaultAndAllowsThirdPartyWithOption(t *testing.T) {
-	for _, firstPartyID := range []string{"adult", "audiobook", "enrichment", "familyarchive", "filmtv", "karaoke", "livetv", "music", "photos", "podcasts", "requests"} {
+	for _, firstPartyID := range []string{"adult", "archive", "audiobook", "enrichment", "familyarchive", "filmtv", "karaoke", "livetv", "music", "photos", "podcasts", "requests"} {
 		raw := buildDoc(t, fixtureOpts{
 			entry: func(e *Entry) { e.PluginID = firstPartyID },
 			index: func(i *Index) { i.Entries = i.Entries[:1] },

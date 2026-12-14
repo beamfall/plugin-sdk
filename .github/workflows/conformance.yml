@@ -99,12 +99,12 @@ jobs:
         include:
           - consumer: adult
             repository: plugin-adult
+          - consumer: archive
+            repository: plugin-archive
           - consumer: audiobook
             repository: plugin-audiobook
           - consumer: enrichment
             repository: plugin-enrichment
-          - consumer: familyarchive
-            repository: plugin-familyarchive
           - consumer: filmtv
             repository: plugin-filmtv
           - consumer: music

@@ -50,9 +50,10 @@ const legacySchemaVersion = 1
 
 var firstPartyPluginIDs = map[string]struct{}{
 	"adult":         {},
+	"archive":       {},
 	"audiobook":     {},
 	"enrichment":    {},
-	"familyarchive": {},
+	"familyarchive": {}, // legacy compatibility alias for archive
 	"filmtv":        {},
 	"karaoke":       {},
 	"livetv":        {},

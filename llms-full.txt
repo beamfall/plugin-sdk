@@ -14,7 +14,7 @@ source: README.md
 
 This module is the Go contract that Beamfall plugins implement to add a new kind of library to
 Beamfall Core. Every browse experience in [Beamfall Core](https://github.com/beamfall/core) (films and shows,
-music, podcasts, audiobooks, photos, family archives) comes from a plugin built on this SDK.
+music, podcasts, audiobooks, photos, archives) comes from a plugin built on this SDK.
 A plugin declares what its media is, how to read it from disk, how to identify it, and how to
 lay it out. Core does the scanning, storage, streaming, and rendering.
 
@@ -183,7 +183,7 @@ These plugins are built on this SDK:
 - [plugin-podcasts](https://github.com/beamfall/plugin-podcasts): podcasts
 - [plugin-photos](https://github.com/beamfall/plugin-photos): photos
 - [plugin-audiobook](https://github.com/beamfall/plugin-audiobook): audiobooks
-- [plugin-familyarchive](https://github.com/beamfall/plugin-familyarchive): family archives
+- [plugin-archive](https://github.com/beamfall/plugin-archive): archives
 - [plugin-enrichment](https://github.com/beamfall/plugin-enrichment): deterministic content fingerprints
 - [plugin-karaoke](https://github.com/beamfall/plugin-karaoke): karaoke libraries with timed lyrics
 
@@ -242,7 +242,7 @@ tier when you need custom runtime logic.
 | **1. Declarative `.bfp` bundle** | `.bfp` ZIP (`manifest.json` + `bundle.json`), `runtime: "declarative"` | Pure JSON data; zero code execution | Custom media schemas, layouts, declarative surfaces, `http-json`/`http-graphql`/`rss`/`exif` scrapers, static `LabelMaps` |
 | **2. Portable WASM `.bfp` addon** | `.bfp` ZIP (+ `plugin.wasm`), `runtime: "wasm-wasi-v1"`, `abiVersion: 1` | In-process `wazero` WASI sandbox: zero host FS, zero env, zero raw sockets; memory/CPU/output caps; `beamfall_host` RPC bridge | Cross-platform custom filename parsers (single & batch), match scorers, actions, webhook formatters, KV state, interactive Viewer surfaces, child extension providers |
 | **3. OS-sandboxed Integration Worker** | Native binary + package manifest, UDS protocol v2 | Dedicated OS process confined via Landlock/seccomp-BPF (Linux) or `sandbox-exec` (macOS); fd 3 one-shot token + length-prefixed JSON IPC | Long-lived background daemons, local inference/media tools, stateful event subscribers, high-throughput external bridges |
-| **4. Compiled-in First-Party Domain Plugin** | Go module (`github.com/beamfall/plugin-*`) compiled into Core | Verified at build/test time via `sdktest` & `RequireAllowedImports` | Core-bundled first-party library domains (`filmtv`, `music`, `podcasts`, `photos`, `audiobook`, `familyarchive`, `karaoke`, `livetv`, `enrichment`, `adult`) |
+| **4. Compiled-in First-Party Domain Plugin** | Go module (`github.com/beamfall/plugin-*`) compiled into Core | Verified at build/test time via `sdktest` & `RequireAllowedImports` | Core-bundled first-party library domains (`filmtv`, `music`, `podcasts`, `photos`, `audiobook`, `archive`, `karaoke`, `livetv`, `enrichment`, `adult`) |
 
 Core's schema stays generic across all four tiers: `Media` is the sole wire
 entity, domain nouns live in your plugin's `Bundle`, and clients render trusted
@@ -1875,7 +1875,7 @@ can pass `RunBundleConformance` against it. `v0.7.1` carries those rows.
 
 The `v0.7.1` patch (`const Version = "0.7.1"`, CORE-3894) changes no exported
 API. It records the seven first-party plugins that declare Player Specs
-(audiobook, familyarchive, filmtv, karaoke, livetv, music, podcasts) at
+(archive, audiobook, filmtv, karaoke, livetv, music, podcasts) at
 `sdkVersion` `0.7.1` with the exact declared range `[0.7.1, 0.7.1]`: a
 floor of `0.7.0` would claim an SDK that has no rows for it. adult, photos
 and requests kept their `0.6.0` rows until `v0.7.2` (CORE-3903), a module

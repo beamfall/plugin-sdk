@@ -6,7 +6,7 @@
 
 This module is the Go contract that Beamfall plugins implement to add a new kind of library to
 Beamfall Core. Every browse experience in [Beamfall Core](https://github.com/beamfall/core) (films and shows,
-music, podcasts, audiobooks, photos, family archives) comes from a plugin built on this SDK.
+music, podcasts, audiobooks, photos, archives) comes from a plugin built on this SDK.
 A plugin declares what its media is, how to read it from disk, how to identify it, and how to
 lay it out. Core does the scanning, storage, streaming, and rendering.
 
@@ -175,7 +175,7 @@ These plugins are built on this SDK:
 - [plugin-podcasts](https://github.com/beamfall/plugin-podcasts): podcasts
 - [plugin-photos](https://github.com/beamfall/plugin-photos): photos
 - [plugin-audiobook](https://github.com/beamfall/plugin-audiobook): audiobooks
-- [plugin-familyarchive](https://github.com/beamfall/plugin-familyarchive): family archives
+- [plugin-archive](https://github.com/beamfall/plugin-archive): archives
 - [plugin-enrichment](https://github.com/beamfall/plugin-enrichment): deterministic content fingerprints
 - [plugin-karaoke](https://github.com/beamfall/plugin-karaoke): karaoke libraries with timed lyrics
 

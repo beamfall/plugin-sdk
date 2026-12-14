@@ -140,7 +140,7 @@ can pass `RunBundleConformance` against it. `v0.7.1` carries those rows.
 
 The `v0.7.1` patch (`const Version = "0.7.1"`, CORE-3894) changes no exported
 API. It records the seven first-party plugins that declare Player Specs
-(audiobook, familyarchive, filmtv, karaoke, livetv, music, podcasts) at
+(archive, audiobook, filmtv, karaoke, livetv, music, podcasts) at
 `sdkVersion` `0.7.1` with the exact declared range `[0.7.1, 0.7.1]`: a
 floor of `0.7.0` would claim an SDK that has no rows for it. adult, photos
 and requests kept their `0.6.0` rows until `v0.7.2` (CORE-3903), a module

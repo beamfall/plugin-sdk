@@ -29,9 +29,9 @@
     "consumer": {
       "enum": [
         "adult",
+        "archive",
         "audiobook",
         "enrichment",
-        "familyarchive",
         "filmtv",
         "music",
         "photos",
@@ -39,7 +39,7 @@
       ]
     },
     "repository": {
-      "pattern": "^Beamfall/plugin-(adult|audiobook|enrichment|familyarchive|filmtv|music|photos|podcasts)$",
+      "pattern": "^Beamfall/plugin-(adult|archive|audiobook|enrichment|filmtv|music|photos|podcasts)$",
       "type": "string"
     },
     "sdk_sha": {

@@ -28,7 +28,7 @@ func matrixBundle(entry Entry) sdk.Bundle {
 }
 
 func TestCanonicalMatrixIsExactAndCurrent(t *testing.T) {
-	wantIDs := []sdk.ID{"adult", "audiobook", "familyarchive", "filmtv", "karaoke", "livetv", "music", "photos", "podcasts", "requests"}
+	wantIDs := []sdk.ID{"adult", "archive", "audiobook", "filmtv", "karaoke", "livetv", "music", "photos", "podcasts", "requests"}
 	got := Entries()
 	if err := validateMatrix(got, sdk.Version); err != nil {
 		t.Fatalf("matrix invariants: %v", err)

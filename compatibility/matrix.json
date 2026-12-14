@@ -10,6 +10,16 @@
     "conformanceTest": "beamfall-plugin-adult/conformance_test.go"
   },
   {
+    "consumerID": "archive",
+    "consumerVersion": "0.1.4",
+    "consumerRevision": "010502460a621a5db4237ed47c7b7e19006e1fff",
+    "consumerDigest": "sha256:791869f84cef771e3fc58f33c78007baf93cdac5c7fe8eff72394a0e2230a988",
+    "sdkVersion": "0.7.1",
+    "sdkFloor": "0.7.1",
+    "sdkCeiling": "0.7.1",
+    "conformanceTest": "beamfall-plugin-archive/conformance_test.go"
+  },
+  {
     "consumerID": "audiobook",
     "consumerVersion": "0.1.4",
     "consumerRevision": "e4ba7139fac401e9961b5ae7ade348c794f6278d",
@@ -18,16 +28,6 @@
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
     "conformanceTest": "beamfall-plugin-audiobook/conformance_test.go"
-  },
-  {
-    "consumerID": "familyarchive",
-    "consumerVersion": "0.1.4",
-    "consumerRevision": "010502460a621a5db4237ed47c7b7e19006e1fff",
-    "consumerDigest": "sha256:791869f84cef771e3fc58f33c78007baf93cdac5c7fe8eff72394a0e2230a988",
-    "sdkVersion": "0.7.1",
-    "sdkFloor": "0.7.1",
-    "sdkCeiling": "0.7.1",
-    "conformanceTest": "beamfall-plugin-familyarchive/conformance_test.go"
   },
   {
     "consumerID": "filmtv",

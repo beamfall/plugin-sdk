@@ -30,9 +30,9 @@ addition to endpoints, URL templates, auth, candidate paths, field maps, and ent
 - **THEN** validation rejects the field
 ### Requirement: Catalog verification defaults to first-party and supports opt-in third-party slugs
 
-`catalogindex.ParseAndVerify` SHALL admit all 11 first-party plugin IDs (`adult`, `audiobook`,
-`enrichment`, `familyarchive`, `filmtv`, `karaoke`, `livetv`, `music`, `photos`, `podcasts`,
-`requests`) and reject unknown IDs by default. `ParseAndVerifyWithOptions` with
+`catalogindex.ParseAndVerify` SHALL admit all 11 first-party plugin IDs (`adult`, `archive` (plus
+legacy alias `familyarchive`), `audiobook`, `enrichment`, `filmtv`, `karaoke`, `livetv`, `music`,
+`photos`, `podcasts`, `requests`) and reject unknown IDs by default. `ParseAndVerifyWithOptions` with
 `VerifyOptions{AllowThirdParty: true}` SHALL admit valid lowercase slug plugin IDs (`^[a-z0-9][a-z0-9-]*$`,
 length <= 128) while preserving signature, policy, and legal attestation verification.
 
