@@ -2548,6 +2548,22 @@ func BuiltinMediaFields() []string
 
 BuiltinMediaFields returns the closed set of bare FieldMap keys: the core Media descriptive metadata identification writes directly (UpdateMediaMetadata). A bare FieldMap/SearchFieldMap key outside this set is a load-time error — it would silently no-op at identification today (the typo trap). Plugin Media fields route through the "media." namespace (MediaFieldKeyPrefix), not as bare keys.
 
+## func CalendarArtworkSlots
+
+```go
+func CalendarArtworkSlots() []string
+```
+
+CalendarArtworkSlots returns the closed vocabulary for CalendarSpec.ArtworkSlot: "poster" (2:3), "square" (1:1), and "thumb" (16:9). Empty means host default.
+
+## func CalendarCardStyles
+
+```go
+func CalendarCardStyles() []string
+```
+
+CalendarCardStyles returns the closed vocabulary for CalendarSpec.CardStyle: "episode", "release", and "event". Empty means host default.
+
 ## func CardStyles
 
 ```go
@@ -3551,6 +3567,10 @@ type Bundle struct {
 	// vocabulary. Empty keeps the host's stream-shape defaults. ValidateBundle
 	// rejects invalid specs with a *PlayerSpecError.
 	PlayerSpecs []PlayerSpec `json:",omitempty"`
+	// Calendar declares whether Libraries bound to this plugin appear on the
+	// Calendar and how Core queries, projects, and renders their dated items.
+	// Nil means the plugin's Libraries are absent from the Calendar.
+	Calendar *CalendarSpec `json:"calendar,omitempty"`
 }
 ```
 
@@ -3587,6 +3607,39 @@ func (b Bundle) MediaFieldTypes() map[string]string
 ```
 
 MediaFieldTypes indexes the bundle's declared Media field names → declared types, the shape ClassifyMediaFieldKey resolves "media.\<name>" keys against.
+
+## type CalendarProjectionSpec
+
+```go
+type CalendarProjectionSpec struct {
+	StatusField    string       `json:"statusField"`
+	ActiveStatuses []string     `json:"activeStatuses"`
+	DateField      string       `json:"dateField"`
+	LookbackDays   int          `json:"lookbackDays,omitempty"`
+	MaxFuture      int          `json:"maxFuture,omitempty"`
+	ExpectedLabel  LocaleString `json:"expectedLabel,omitempty"`
+}
+```
+
+CalendarProjectionSpec declares how Core projects recurring future entries from existing dated Media items and active container status fields.
+
+## type CalendarSpec
+
+```go
+type CalendarSpec struct {
+	Enabled          bool                    `json:"enabled"`
+	DateFields       []string                `json:"dateFields,omitempty"`
+	EntityDateFields []string                `json:"entityDateFields,omitempty"`
+	DefaultSelected  bool                    `json:"defaultSelected,omitempty"`
+	GroupByContainer bool                    `json:"groupByContainer,omitempty"`
+	ArtworkSlot      string                  `json:"artworkSlot,omitempty"`
+	CardStyle        string                  `json:"cardStyle,omitempty"`
+	Label            LocaleString            `json:"label,omitempty"`
+	Projection       *CalendarProjectionSpec `json:"projection,omitempty"`
+}
+```
+
+CalendarSpec declares whether Libraries bound to this plugin appear on the Calendar and how Core queries, projects, and renders their dated items.
 
 ## type Candidate
 

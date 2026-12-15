@@ -262,6 +262,10 @@ type Bundle struct {
 	// vocabulary. Empty keeps the host's stream-shape defaults. ValidateBundle
 	// rejects invalid specs with a *PlayerSpecError.
 	PlayerSpecs []PlayerSpec `json:",omitempty"`
+	// Calendar declares whether Libraries bound to this plugin appear on the
+	// Calendar and how Core queries, projects, and renders their dated items.
+	// Nil means the plugin's Libraries are absent from the Calendar.
+	Calendar *CalendarSpec `json:"calendar,omitempty"`
 }
 
 // PartyTerms names the parts of core's generic party session (ADR-0237) for
