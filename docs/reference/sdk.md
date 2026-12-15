@@ -1478,6 +1478,10 @@ type Bundle struct {
 	// Calendar and how Core queries, projects, and renders their dated items.
 	// Nil means the plugin's Libraries are absent from the Calendar.
 	Calendar *CalendarSpec `json:"calendar,omitempty"`
+	// SupportsPreviewClips declares whether Libraries bound to this plugin offer
+	// the Preview clips option and hover-preview clip generation; false by
+	// default so audio/image/karaoke plugins omit it.
+	SupportsPreviewClips bool `json:"supportsPreviewClips,omitempty"`
 }
 ```
 
