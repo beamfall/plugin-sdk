@@ -867,7 +867,7 @@ for candidate in .github/workflows/*.yml; do
     fail "$candidate has unsafe pull-request token access in: $unsafe_jobs"
 done
 grep -Fq 'environment: trusted-integration' <<<"$fanout" || fail "protected integration environment missing"
-grep -Fq 'actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1' <<<"$fanout" || fail "GitHub App token action is not immutably pinned"
+grep -Fq 'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc' <<<"$fanout" || fail "GitHub App token action is not immutably pinned"
 grep -Fq 'repositories: ${{ matrix.repository }}' <<<"$fanout" || fail "App token is not consumer-repository scoped"
 grep -Fq 'permission-actions: write' <<<"$fanout" || fail "App token lacks narrowly scoped dispatch permission"
 grep -Fq 'permission-contents: read' <<<"$fanout" || fail "App token cannot resolve the consumer SHA"
@@ -881,7 +881,7 @@ grep -Fq 'script/sdk-consumer-fanout_test.sh fanout' <<<"$fanout" ||
   fail "fanout does not wait for the dispatched run"
 grep -Eq '^API_VERSION = "2026-03-10"$' "$0" ||
   fail "fanout does not request workflow dispatch run details"
-grep -Fq 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02' <<<"$fanout" ||
+grep -Fq 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9' <<<"$fanout" ||
   fail "receipt upload action is not immutably pinned"
 grep -Fq 'if-no-files-found: error' <<<"$fanout" || fail "missing receipt does not fail fanout"
 grep -Fq 'overwrite: false' <<<"$fanout" || fail "receipt artifact can be overwritten"
