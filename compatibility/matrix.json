@@ -12,8 +12,8 @@
   {
     "consumerID": "archive",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "010502460a621a5db4237ed47c7b7e19006e1fff",
-    "consumerDigest": "sha256:791869f84cef771e3fc58f33c78007baf93cdac5c7fe8eff72394a0e2230a988",
+    "consumerRevision": "42dde068c7a2d0e65c15d370a9ebd17d802b689c",
+    "consumerDigest": "sha256:3b40af6577f680fc0741aa747eb47283a1cb5aec8ea5a14a2d5c6c9e00eda618",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
@@ -32,8 +32,8 @@
   {
     "consumerID": "filmtv",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "d35a887f24096eb528460102a1df046c71ee942a",
-    "consumerDigest": "sha256:4088f999902a9e1429c14dab3647047128842121248868ac5c6e44946dd93efd",
+    "consumerRevision": "e78f97f6953f6886edf676d75d50179a0cc1e3b0",
+    "consumerDigest": "sha256:455327a9ac5f89ec158af8ab2f5838c317cc1051cc28884f3b31a56e8ba64965",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
@@ -62,8 +62,8 @@
   {
     "consumerID": "music",
     "consumerVersion": "0.1.5",
-    "consumerRevision": "21d8a384c87c2044bc39f4bff87da0be5b8164df",
-    "consumerDigest": "sha256:cf171f697ce00ee17c80f78bcf3677cb6ba3983d57141ad0f24388f113485580",
+    "consumerRevision": "f9a7af03d1d2b4d9a3d3a7218d6af48d19162b82",
+    "consumerDigest": "sha256:bb5e5808408784da701695e8ac62f9dab4ceb6e40960e89f49d7c523ed0c5cc1",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
@@ -82,8 +82,8 @@
   {
     "consumerID": "podcasts",
     "consumerVersion": "0.1.4",
-    "consumerRevision": "d927d70ffb2c4643b5d19a0575b2b876a65ec27f",
-    "consumerDigest": "sha256:69471fa02f56d427b40f1d84379a0f446d61892089d03ffe92bb5291c0acaf5d",
+    "consumerRevision": "239688719cd357c5ec511385e062245b0511ae15",
+    "consumerDigest": "sha256:6f262d42a9b0cb9f62fb33d272e5c65fbdef6605ccab132624199eb0b7cda6b2",
     "sdkVersion": "0.7.1",
     "sdkFloor": "0.7.1",
     "sdkCeiling": "0.7.1",
