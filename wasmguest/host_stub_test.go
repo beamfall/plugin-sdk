@@ -755,7 +755,23 @@ func TestCompileGuestWASIP1WASM(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	goMod := "module example.com/guestcompile\n\ngo 1.27.4\n\nrequire github.com/beamfall/plugin-sdk v0.6.0\n\nreplace github.com/beamfall/plugin-sdk => " + repoRoot + "\n"
+	// Read the SDK directive in the test process so a module patch bump
+	// invalidates the test cache as well as the nested guest build.
+	sdkMod, err := os.ReadFile(filepath.Join(repoRoot, "go.mod"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var goVersion string
+	for line := range strings.Lines(string(sdkMod)) {
+		if fields := strings.Fields(line); len(fields) >= 2 && fields[0] == "go" {
+			goVersion = fields[1]
+			break
+		}
+	}
+	if goVersion == "" {
+		t.Fatal("SDK go.mod lacks a go directive")
+	}
+	goMod := "module example.com/guestcompile\n\ngo " + goVersion + "\n\nrequire github.com/beamfall/plugin-sdk v0.6.0\n\nreplace github.com/beamfall/plugin-sdk => " + repoRoot + "\n"
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(goMod), 0o600); err != nil {
 		t.Fatal(err)
 	}
