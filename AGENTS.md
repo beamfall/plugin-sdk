@@ -1,8 +1,8 @@
 # AGENTS.md — Beamfall Plugin SDK
 
 The Go contract that teaches [Beamfall Core](https://github.com/beamfall/core) a new kind of
-library. Every first-party Beamfall plugin builds on this module (`github.com/beamfall/plugin-sdk`),
-so exported API changes reach every plugin.
+library. Exported API changes affect consumers of `github.com/beamfall/plugin-sdk`.
+The standalone enrichment module uses only the standard library.
 
 > **This file is canonical.** `CLAUDE.md` is a symlink to it — edit `AGENTS.md`, never maintain a
 > second copy.
@@ -49,7 +49,7 @@ Use normal repo-local CLI and shell tools.
 
 ## Corvint context
 
-Before editing, read `corvint context "<task>"` or `corvint impact <path>...`; before choosing tests,
+Before editing, read `corvint context --path <path>` or `corvint impact <path>...`; before choosing tests,
 run `corvint affected --base <origin/main sha>`. **Verify:** `script/gate.sh`.
 
 ## Contributing and license
