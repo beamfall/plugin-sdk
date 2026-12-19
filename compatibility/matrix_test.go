@@ -129,13 +129,24 @@ func gitBytes(t *testing.T, repo string, args ...string) []byte {
 func assertBundleRange(t *testing.T, entry Entry, source string) {
 	t.Helper()
 	for field, want := range map[string]string{"SDKFloor": entry.SDKFloor, "SDKCeiling": entry.SDKCeiling} {
-		pattern := regexp.MustCompile(`(?m)^\s*` + field + `:\s*"([^"]+)",\s*$`)
-		match := pattern.FindStringSubmatch(source)
-		if len(match) != 2 {
+		// The field holds a string literal or names a string constant declared
+		// once in bundle.go (modules with several bundles share one range).
+		pattern := regexp.MustCompile(`(?m)^\s*` + field + `:\s*(?:"([^"]+)"|([A-Za-z_][A-Za-z0-9_]*)),\s*$`)
+		matches := pattern.FindAllStringSubmatch(source, -1)
+		if len(matches) != 1 {
 			t.Fatalf("%s bundle.go has no unambiguous %s declaration", entry.ConsumerID, field)
 		}
-		if match[1] != want {
-			t.Errorf("%s bundle.go %s = %q, matrix records %q", entry.ConsumerID, field, match[1], want)
+		got := matches[0][1]
+		if constant := matches[0][2]; constant != "" {
+			declaration := regexp.MustCompile(`(?m)^\s*(?:const\s+)?` + constant + `(?:\s+string)?\s*=\s*"([^"]+)"\s*$`)
+			declared := declaration.FindAllStringSubmatch(source, -1)
+			if len(declared) != 1 {
+				t.Fatalf("%s bundle.go %s constant %s has no unambiguous string declaration", entry.ConsumerID, field, constant)
+			}
+			got = declared[0][1]
+		}
+		if got != want {
+			t.Errorf("%s bundle.go %s = %q, matrix records %q", entry.ConsumerID, field, got, want)
 		}
 	}
 }
