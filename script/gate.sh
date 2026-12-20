@@ -156,6 +156,18 @@ if [ "${1:-}" = "--coverage-only" ]; then
   exit 0
 fi
 
+# --static (CORE-4887): everything below except `go test ./...` and the coverage floors, for
+# `make gate-affected-static`; `make gate-affected` runs the tests the change reaches through corvint.
+static_only=0
+if [ "${1:-}" = "--static" ]; then
+  static_only=1
+fi
+
+if [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
+  echo "== gate-affected contract =="
+  script/gate-affected_test.sh
+fi
+
 if [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
   echo "== gate concurrency contract =="
   script/gate_test.sh
@@ -215,10 +227,14 @@ fi
 echo "== go vet =="
 go vet ./...
 
-echo "== go test =="
-go test ./...
+if [ "$static_only" = 1 ]; then
+  echo "== go test, per-package coverage: skipped (--static) =="
+else
+  echo "== go test =="
+  go test ./...
+fi
 
-if [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
+if [ "$static_only" != 1 ] && [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
   echo "== per-package coverage =="
   run_package_coverage
 fi
@@ -226,4 +242,8 @@ fi
 echo "== golangci-lint =="
 run_lint_with_lock
 
-echo "ALL GATES GREEN"
+if [ "$static_only" = 1 ]; then
+  echo "STATIC GATES GREEN (not a merge gate: run script/gate.sh)"
+else
+  echo "ALL GATES GREEN"
+fi

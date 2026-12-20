@@ -32,6 +32,9 @@ Use normal repo-local CLI and shell tools.
 - `script/gate.sh` — full local gate: gate concurrency and SDK consumer fan-out contracts, release
   identity, gofmt, vet, test, per-package coverage, golangci-lint. Requires `golangci-lint` on
   `PATH`.
+- `make gate-affected BASE=<sha>` — narrowed tier (CORE-4887): `corvint test --base` on the packages the change reaches, plus the
+  static checks (`make gate-affected-static`: everything but the full test run and coverage floors).
+  A FULL, incomplete or unreadable Corvint plan runs the full gate instead. Not a merge gate.
 - `.github/workflows/` — `conformance.yml` (lint plus downstream plugin conformance) and
   `test-depth.yml` (required parser fuzz targets). Keep the local gate and the workflows in step.
 
