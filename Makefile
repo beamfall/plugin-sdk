@@ -11,9 +11,8 @@ gate-affected:
 	@script/gate-affected.sh "$(BASE)"
 
 # Everything in the gate except the full test run and the coverage floors (the slot contract runs
-# here because script/gate.sh runs it only for a full gate), plus the CI-only tool pin
-# policy the earlier .github/cishards shell declaration ran.
+# here because script/gate.sh runs it only for a full gate). Nothing the gate skips: the CI-only
+# tool pin policy stays in conformance.yml.
 gate-affected-static:
 	@script/gate_slot_test.sh
 	@script/gate.sh --static
-	@script/tool_pin_policy_test.sh
