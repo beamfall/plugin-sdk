@@ -1,5 +1,29 @@
 ## ADDED Requirements
 
+### Requirement: Conditional root paths
+
+The SDK SHALL allow a leading `$[key=value].path` to test an object before
+resolving the remaining path. `$[?key=value]` SHALL remain an array filter.
+
+#### Scenario: Conditional front cover
+
+- **WHEN** `$[cover-art-archive.front=true].id` is evaluated
+- **THEN** the trace resolves the root ID only if the condition matches
+
+### Requirement: Aggregate plays
+
+The SDK SHALL carry an optional `PlayCount` on scrobble records.
+
+#### Scenario: Legacy single play
+
+- **WHEN** a present scrobble record has zero PlayCount
+- **THEN** serialization omits the count and the record represents one play
+
+#### Scenario: Aggregate play history
+
+- **WHEN** PlayCount is positive
+- **THEN** it represents the exact number of plays and PlayedAt is the latest known play
+
 ### Requirement: Flat child-list pagination
 
 The SDK SHALL allow `{offset}` in flat child list templates only when paired
