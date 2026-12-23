@@ -301,6 +301,12 @@ const MaxMediaSortFields = 4
 MaxMediaSortFields bounds the keys one MediaSortSpec may list.
 
 ```go
+const MaxNamingPresets = 16
+```
+
+MaxNamingPresets is the maximum number of naming presets one bundle may declare.
+
+```go
 const MaxVersionLabelLen = 64
 ```
 
@@ -479,6 +485,22 @@ func CardStyles() []string
 
 CardStyles returns the fixed section and surface card-style vocabulary.
 
+## func CompanionMatchModes
+
+```go
+func CompanionMatchModes() []string
+```
+
+CompanionMatchModes returns the closed vocabulary for CompanionSidecarSpec.MatchMode.
+
+## func CompanionSidecarKinds
+
+```go
+func CompanionSidecarKinds() []string
+```
+
+CompanionSidecarKinds returns the closed vocabulary for CompanionSidecarSpec.Kind.
+
 ## func CompatibleWithSDK
 
 ```go
@@ -566,6 +588,14 @@ func FilterableSourceKinds() []string
 ```
 
 FilterableSourceKinds returns the Source kinds that accept FieldFilters: the whole-catalog feeds, where "the items whose field equals this value" is a meaningful narrowing of an otherwise unscoped list.
+
+## func FolderUnitModes
+
+```go
+func FolderUnitModes() []string
+```
+
+FolderUnitModes returns the closed vocabulary for FileManagementSpec.FolderUnitMode.
 
 ## func GPUPostures
 
@@ -1019,6 +1049,22 @@ func SurfacePlacements() []string
 ```
 
 SurfacePlacements returns the closed vocabulary of placements a SurfaceSpec may target.
+
+## func TagMultiValueModes
+
+```go
+func TagMultiValueModes() []string
+```
+
+TagMultiValueModes returns the closed vocabulary for TagFieldMappingSpec.MultiValue.
+
+## func TagWritebackFormats
+
+```go
+func TagWritebackFormats() []string
+```
+
+TagWritebackFormats returns the closed vocabulary for TagWritebackSpec.Formats and TagFieldMappingSpec.FormatKeys keys.
 
 ## func TitleJoinRules
 
@@ -1482,6 +1528,10 @@ type Bundle struct {
 	// the Preview clips option and hover-preview clip generation; false by
 	// default so audio/image/karaoke plugins omit it.
 	SupportsPreviewClips bool `json:"supportsPreviewClips,omitempty"`
+	// FileManagement declares how Libraries bound to this plugin organize,
+	// name, sidecar-match, tag-writeback, and hygiene-check files on disk.
+	// Nil means the plugin declares no file-management specification.
+	FileManagement *FileManagementSpec `json:"fileManagement,omitempty"`
 }
 ```
 
@@ -1694,6 +1744,22 @@ type CollectionMember struct {
 
 CollectionMember is this foreign item's ordered position in one static (non-rule-driven) collection/playlist the source recorded (playlists and collections import as ordered Collections) — distinct from SmartCollection above, which covers the rule-driven case the seam still cannot import member-by-member. The source yields one CollectionMember per (item, collection) membership; the handler groups memberships that share a Name and orders them by Position to reconstruct the collection, using each member item's own Path/ExternalIDs as its identity — no separate member identity list is needed here.
 
+## type CompanionSidecarSpec
+
+```go
+type CompanionSidecarSpec struct {
+	Kind            string   `json:"kind"`
+	MatchMode       string   `json:"matchMode"`
+	Suffixes        []string `json:"suffixes,omitempty"`
+	FixedNames      []string `json:"fixedNames,omitempty"`
+	Extensions      []string `json:"extensions,omitempty"`
+	RenameWithMedia bool     `json:"renameWithMedia,omitempty"`
+	RewritePaths    bool     `json:"rewritePaths,omitempty"`
+}
+```
+
+CompanionSidecarSpec declares how a companion sidecar file is matched and maintained alongside primary media files.
+
 ## type ConfigCondition
 
 ```go
@@ -1827,6 +1893,17 @@ const (
 	DirectoryMediaFileCountMultiple DirectoryMediaFileCount = "multiple"
 )
 ```
+
+## type DiskHygieneSpec
+
+```go
+type DiskHygieneSpec struct {
+	JunkGlobs             []string `json:"junkGlobs,omitempty"`
+	FlagUnmatchedSidecars bool     `json:"flagUnmatchedSidecars,omitempty"`
+}
+```
+
+DiskHygieneSpec declares junk-file globs and unmatched-sidecar reporting.
 
 ## type DocumentMapping
 
@@ -2257,6 +2334,21 @@ type FieldSpec struct {
 ```
 
 FieldSpec is one declared field on an Entity Kind (or on the wire entity Media itself, via Bundle.MediaFields).
+
+## type FileManagementSpec
+
+```go
+type FileManagementSpec struct {
+	StorageBacked     bool                   `json:"storageBacked,omitempty"`
+	Presets           []NamingPresetSpec     `json:"presets,omitempty"`
+	FolderUnitMode    string                 `json:"folderUnitMode,omitempty"`
+	CompanionSidecars []CompanionSidecarSpec `json:"companionSidecars,omitempty"`
+	TagWriteback      *TagWritebackSpec      `json:"tagWriteback,omitempty"`
+	HygieneRules      *DiskHygieneSpec       `json:"hygieneRules,omitempty"`
+}
+```
+
+FileManagementSpec declares how Libraries bound to a plugin organize, name, match companion sidecars, write back tags, and check disk hygiene.
 
 ## type FilenameParser
 
@@ -3229,6 +3321,21 @@ type MediaSortSpec struct {
 ```
 
 MediaSortSpec is a plugin-named order over its own Media fields (Bundle. MediaSorts): karaoke's "Disc order" sorts by brand, then disc, then track. Hosts order a Library browse by each field in turn, ignoring case, then by title; an item without a value for a key sorts after the items that have one, before the next key decides.
+
+## type NamingPresetSpec
+
+```go
+type NamingPresetSpec struct {
+	ID          string       `json:"id"`
+	DisplayName LocaleString `json:"displayName"`
+	FamilyScope string       `json:"familyScope,omitempty"`
+	MediaClass  string       `json:"mediaClass,omitempty"`
+	Template    string       `json:"template"`
+	Default     bool         `json:"default,omitempty"`
+}
+```
+
+NamingPresetSpec declares one plugin-owned file-naming template preset.
 
 ## type OriginHeader
 
@@ -4904,6 +5011,32 @@ func SurfaceTemplateDefinitions() []SurfaceTemplateDef
 ```
 
 SurfaceTemplateDefinitions returns copies of the Beamfall-owned built-in surface template definitions.
+
+## type TagFieldMappingSpec
+
+```go
+type TagFieldMappingSpec struct {
+	Source     string            `json:"source"`
+	FormatKeys map[string]string `json:"formatKeys"`
+	MultiValue string            `json:"multiValue,omitempty"`
+	Writable   bool              `json:"writable,omitempty"`
+}
+```
+
+TagFieldMappingSpec maps one template token source onto per-format tag keys.
+
+## type TagWritebackSpec
+
+```go
+type TagWritebackSpec struct {
+	Formats          []string              `json:"formats"`
+	FieldMappings    []TagFieldMappingSpec `json:"fieldMappings,omitempty"`
+	EmbedArtworkSlot string                `json:"embedArtworkSlot,omitempty"`
+	SidecarWASMHook  bool                  `json:"sidecarWASMHook,omitempty"`
+}
+```
+
+TagWritebackSpec declares embedded and sidecar tag-writeback capabilities.
 
 ## type TypedMediaFieldParser
 

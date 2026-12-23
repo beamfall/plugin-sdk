@@ -18,21 +18,29 @@ const maxABIInputBytes = 16 << 20 // 16 MiB defensive stdin cap
 // handlers (ParseFilenameBatch and ScoreCandidateBatch) which automatically
 // fall back to looping the corresponding single-item handler when set.
 type Handler struct {
-	ParseFilename       func(cfg map[string]string, req ParseFilenameRequest) (ParseFilenameResponse, error)
-	ParseFilenameBatch  func(cfg map[string]string, req ParseFilenameBatchRequest) (ParseFilenameBatchResponse, error)
-	ScoreCandidate      func(cfg map[string]string, req ScoreCandidateRequest) (ScoreCandidateResponse, error)
-	ScoreCandidateBatch func(cfg map[string]string, req ScoreCandidateBatchRequest) (ScoreCandidateBatchResponse, error)
-	RunAction           func(cfg map[string]string, req RunActionRequest) (RunActionResponse, error)
-	FormatWebhook       func(cfg map[string]string, req FormatWebhookRequest) (FormatWebhookResponse, error)
-	QuerySurface        func(cfg map[string]string, req SurfaceQueryRequest) (SurfaceQueryResponse, error)
-	InvokeSurfaceAction func(cfg map[string]string, req SurfaceActionRequest) (SurfaceActionResponse, error)
-	HandleExtension     func(cfg map[string]string, req HandleExtensionRequest) (HandleExtensionResponse, error)
-	SubtitleSearch      func(cfg map[string]string, req SubtitleSearchRequest) (SubtitleSearchResponse, error)
-	SubtitleDownload    func(cfg map[string]string, req SubtitleDownloadRequest) (SubtitleDownloadResponse, error)
-	RunScheduledTask    func(cfg map[string]string, req ScheduledTaskRequest) (ScheduledTaskResponse, error)
-	OnEvent             func(cfg map[string]string, req EventRequest) (EventResponse, error)
-	MetadataSearch      func(cfg map[string]string, req MetadataSearchRequest) (MetadataSearchResponse, error)
-	MetadataFetch       func(cfg map[string]string, req MetadataFetchRequest) (MetadataFetchResponse, error)
+	ParseFilename        func(cfg map[string]string, req ParseFilenameRequest) (ParseFilenameResponse, error)
+	ParseFilenameBatch   func(cfg map[string]string, req ParseFilenameBatchRequest) (ParseFilenameBatchResponse, error)
+	ScoreCandidate       func(cfg map[string]string, req ScoreCandidateRequest) (ScoreCandidateResponse, error)
+	ScoreCandidateBatch  func(cfg map[string]string, req ScoreCandidateBatchRequest) (ScoreCandidateBatchResponse, error)
+	RunAction            func(cfg map[string]string, req RunActionRequest) (RunActionResponse, error)
+	FormatWebhook        func(cfg map[string]string, req FormatWebhookRequest) (FormatWebhookResponse, error)
+	QuerySurface         func(cfg map[string]string, req SurfaceQueryRequest) (SurfaceQueryResponse, error)
+	InvokeSurfaceAction  func(cfg map[string]string, req SurfaceActionRequest) (SurfaceActionResponse, error)
+	HandleExtension      func(cfg map[string]string, req HandleExtensionRequest) (HandleExtensionResponse, error)
+	SubtitleSearch       func(cfg map[string]string, req SubtitleSearchRequest) (SubtitleSearchResponse, error)
+	SubtitleDownload     func(cfg map[string]string, req SubtitleDownloadRequest) (SubtitleDownloadResponse, error)
+	RunScheduledTask     func(cfg map[string]string, req ScheduledTaskRequest) (ScheduledTaskResponse, error)
+	OnEvent              func(cfg map[string]string, req EventRequest) (EventResponse, error)
+	MetadataSearch       func(cfg map[string]string, req MetadataSearchRequest) (MetadataSearchResponse, error)
+	MetadataFetch        func(cfg map[string]string, req MetadataFetchRequest) (MetadataFetchResponse, error)
+	WriteSidecar         func(cfg map[string]string, req WriteSidecarRequest) (WriteSidecarResponse, error)
+	ValidateLibrarySetup func(cfg map[string]string, req ValidateLibrarySetupRequest) (ValidateLibrarySetupResponse, error)
+	ApplyLibrarySetup    func(cfg map[string]string, req ApplyLibrarySetupRequest) (ApplyLibrarySetupResponse, error)
+	LiveLineup           func(cfg map[string]string, req LiveLineupRequest) (LiveLineupResponse, error)
+	LiveSchedule         func(cfg map[string]string, req LiveScheduleRequest) (LiveScheduleResponse, error)
+	LiveResolve          func(cfg map[string]string, req LiveResolveRequest) (LiveResolveResponse, error)
+	ScrobbleSubmit       func(cfg map[string]string, req ScrobbleSubmitRequest) (ScrobbleSubmitResponse, error)
+	ImportItems          func(cfg map[string]string, req ImportItemsRequest) (ImportItemsResponse, error)
 }
 
 // Run reads one ABIRequest JSON envelope from os.Stdin, dispatches it to h,
@@ -328,9 +336,48 @@ func Dispatch(raw []byte, h Handler) []byte {
 		}
 		return encodeOKResponse(out)
 
+	case OpWriteSidecar:
+		return dispatchTyped(req.Operation, req.Payload, cfg, h.WriteSidecar)
+
+	case OpValidateLibrarySetup:
+		return dispatchTyped(req.Operation, req.Payload, cfg, h.ValidateLibrarySetup)
+
+	case OpApplyLibrarySetup:
+		return dispatchTyped(req.Operation, req.Payload, cfg, h.ApplyLibrarySetup)
+
+	case OpLiveLineup:
+		return dispatchTyped(req.Operation, req.Payload, cfg, h.LiveLineup)
+
+	case OpLiveSchedule:
+		return dispatchTyped(req.Operation, req.Payload, cfg, h.LiveSchedule)
+
+	case OpLiveResolve:
+		return dispatchTyped(req.Operation, req.Payload, cfg, h.LiveResolve)
+
+	case OpScrobbleSubmit:
+		return dispatchTyped(req.Operation, req.Payload, cfg, h.ScrobbleSubmit)
+
+	case OpImportItems:
+		return dispatchTyped(req.Operation, req.Payload, cfg, h.ImportItems)
+
 	default:
 		return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
 	}
+}
+
+func dispatchTyped[Req, Resp any](op string, payload json.RawMessage, cfg map[string]string, fn func(map[string]string, Req) (Resp, error)) []byte {
+	if fn == nil {
+		return encodeErrResponse(fmt.Sprintf("unsupported operation %q", op))
+	}
+	var in Req
+	if err := decodePayload(op, payload, &in); err != nil {
+		return encodeErrResponse(err.Error())
+	}
+	out, err := fn(cfg, in)
+	if err != nil {
+		return encodeErrResponse(err.Error())
+	}
+	return encodeOKResponse(out)
 }
 
 func decodePayload(op string, raw json.RawMessage, dst any) error {

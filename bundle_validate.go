@@ -95,7 +95,9 @@ func ValidateBundle(bundle Bundle) error {
 	}
 	mediaClasses := map[string]bool{}
 	for _, class := range bundle.MediaClasses {
-		if class != "video" && class != "audio" && class != "image" {
+		switch class {
+		case "video", "audio", "image", "ebook", "comic", "document":
+		default:
 			return fmt.Errorf("plugin %s: unknown media class %q", bundle.ID, class)
 		}
 		if mediaClasses[class] {
@@ -2441,7 +2443,7 @@ func validateLocalFileScraper(pluginID ID, scraper ScraperSpec) error {
 
 func validateFieldFilterValue(fieldType string, value any) error {
 	if raw, ok := value.(map[string]any); ok {
-		if fieldType == "text" || fieldType == "url" || fieldType == "flag" {
+		if fieldType == "text" || fieldType == "url" || fieldType == "flag" || fieldType == "geo" {
 			return fmt.Errorf("range filters are only valid on number and date fields")
 		}
 		if len(raw) == 0 {
@@ -2456,7 +2458,7 @@ func validateFieldFilterValue(fieldType string, value any) error {
 				return fmt.Errorf("range key %q is not supported", key)
 			}
 			switch fieldType {
-			case "number":
+			case "number", "duration":
 				if !isNumberValue(bound) {
 					return fmt.Errorf("range bound %q must be a number", key)
 				}
@@ -2474,12 +2476,12 @@ func validateFieldFilterValue(fieldType string, value any) error {
 		return nil
 	}
 	switch fieldType {
-	case "text", "url":
+	case "text", "url", "geo":
 		text, ok := value.(string)
 		if !ok || strings.TrimSpace(text) == "" {
 			return fmt.Errorf("text filters require a non-blank string")
 		}
-	case "number":
+	case "number", "duration":
 		if !isNumberValue(value) {
 			return fmt.Errorf("number filters require a number")
 		}

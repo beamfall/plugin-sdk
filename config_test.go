@@ -100,6 +100,22 @@ func TestValidateConfigFieldValue(t *testing.T) {
 	if err := ValidateConfigFieldValue(dateField, "not-a-date"); err == nil {
 		t.Fatal("expected date error")
 	}
+
+	durationField := ConfigFieldSpec{Name: "runtime", Type: "duration", Label: L("Runtime")}
+	if err := ValidateConfigFieldValue(durationField, "60000"); err != nil {
+		t.Fatalf("valid duration failed: %v", err)
+	}
+	if err := ValidateConfigFieldValue(durationField, "not-a-duration"); err == nil {
+		t.Fatal("expected duration error")
+	}
+	if err := ValidateConfigFieldValue(durationField, "NaN"); err == nil {
+		t.Fatal("expected NaN duration error")
+	}
+
+	geoField := ConfigFieldSpec{Name: "location", Type: "geo", Label: L("Location")}
+	if err := ValidateConfigFieldValue(geoField, "37.7749,-122.4194"); err != nil {
+		t.Fatalf("valid geo failed: %v", err)
+	}
 }
 
 func TestValidateBundleRichConfigFields(t *testing.T) {
@@ -136,6 +152,22 @@ func TestValidateBundleRichConfigFields(t *testing.T) {
 			MaxLength: 16,
 			Pattern:   `^[a-z0-9-]+$`,
 			Default:   "main",
+		},
+		{
+			Name:    "timeout-ms",
+			Type:    "duration",
+			Label:   L("Timeout"),
+			Default: "30000",
+			Options: []ConfigOption{
+				{Value: "15000", Label: L("15s")},
+				{Value: "30000", Label: L("30s")},
+			},
+		},
+		{
+			Name:    "origin",
+			Type:    "geo",
+			Label:   L("Origin"),
+			Default: "37.7749,-122.4194",
 		},
 	}
 	if err := ValidateBundle(b); err != nil {

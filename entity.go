@@ -19,7 +19,7 @@ var artworkSlots = []string{"poster", "backdrop", "thumb", "logo", "portrait", "
 // and square (1:1, for album and podcast cover art).
 func ArtworkSlots() []string { return copySlice(artworkSlots) }
 
-var fieldTypes = []string{"text", "number", "date", "flag", "url"}
+var fieldTypes = []string{"text", "number", "date", "flag", "url", "duration", "geo"}
 
 // FieldTypes returns the fixed Entity Kind field-schema vocabulary.
 func FieldTypes() []string { return copySlice(fieldTypes) }

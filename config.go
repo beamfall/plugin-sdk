@@ -125,7 +125,7 @@ func validateFieldTypeSyntax(fieldType, raw string) error {
 		if raw != "true" && raw != "false" && raw != "1" && raw != "0" {
 			return fmt.Errorf("must be true, false, 1, or 0")
 		}
-	case "number":
+	case "number", "duration":
 		n, err := strconv.ParseFloat(raw, 64)
 		if err != nil || math.IsNaN(n) || math.IsInf(n, 0) {
 			return fmt.Errorf("must be a finite number")
@@ -139,7 +139,7 @@ func validateFieldTypeSyntax(fieldType, raw string) error {
 		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
 			return fmt.Errorf("must be an http or https URL")
 		}
-	case "text":
+	case "text", "geo":
 		return nil
 	default:
 		return fmt.Errorf("unknown field type %q", fieldType)
