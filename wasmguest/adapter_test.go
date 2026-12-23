@@ -61,7 +61,7 @@ func TestLegacyDispatch(t *testing.T) {
 			return MetadataSearchResponse{Candidates: []MetadataCandidate{{Title: req.Query, ExternalID: "1", Confidence: 0.5, ArtworkURL: "url"}}}, nil
 		},
 		MetadataFetch: func(_ map[string]string, req MetadataFetchRequest) (MetadataFetchResponse, error) {
-			return MetadataFetchResponse{Title: req.Locale, Artwork: []MetadataArtwork{{Slot: "primary", URL: "url"}},
+			return MetadataFetchResponse{Title: req.Locale, Artwork: []MetadataArtwork{{Slot: "backdrop", URL: "wide"}, {Slot: "poster", URL: "url"}},
 				Fields: map[string]any{"a": "text", "b": 2, "c": true, "d": 0.5, "e": time.Unix(0, 0).UTC()}}, nil
 		},
 	}

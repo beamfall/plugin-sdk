@@ -166,7 +166,7 @@ func (h Handler) fetchMetadata(cfg map[string]string, in WireMetadataFetchReques
 	}
 	out := WireMetadataFetchResponse{ExternalID: in.ExternalID, Title: m.Title, Year: m.Year, Summary: m.Summary, ExternalIDs: m.ExternalIDs}
 	for _, art := range m.Artwork {
-		if art.URL != "" && (art.Slot == "primary" || art.Slot == "") {
+		if art.URL != "" && (art.Slot == "poster" || art.Slot == "primary" || art.Slot == "") {
 			out.ImageURL = art.URL
 			break
 		}

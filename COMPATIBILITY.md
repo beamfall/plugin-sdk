@@ -93,8 +93,12 @@ Scrapers can use those same lowercase keys in `LookupByIDTemplate`.
 
 The adapter accepts one value per HTTP header and returns an error for
 repeated values. Extension `Operation` maps to `interface`. Legacy callbacks
-see `playback.watched` as `media.watched`. The adapter sends the primary
-artwork URL and scalar metadata fields. ABI v1 has no slots for legacy task
+see `playback.watched` as `media.watched`. The adapter sends one poster (or
+`primary` or unslotted) artwork URL, and metadata fields of type `string`,
+`bool`, `int`, `float64` or `time.Time`; `url` values travel as text. Metadata
+search drops `Sequence`, `Index`, `Locale`, `MediaClass` and `ExternalIDs`,
+subtitle results drop `Format`, and downloads drop `ContentType` and
+`Language`. ABI v1 has no slots for legacy task
 `Outputs`, subtitle uploader or secondary artwork. New wire-only fields
 such as candidate origin countries require the canonical API.
 
