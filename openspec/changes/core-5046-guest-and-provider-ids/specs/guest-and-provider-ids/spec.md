@@ -1,5 +1,20 @@
 ## ADDED Requirements
 
+### Requirement: Flat child-list pagination
+
+The SDK SHALL allow `{offset}` in flat child list templates only when paired
+with a `pageSize` of 1 through 100. `MaxItems` SHALL bound the total across pages.
+
+#### Scenario: Optional pagination
+
+- **WHEN** a listing omits `pageSize` and `{offset}`
+- **THEN** validation and JSON output remain unchanged
+
+#### Scenario: Grouped pagination
+
+- **WHEN** a grouped listing requests pagination
+- **THEN** validation rejects the listing
+
 ### Requirement: Source-compatible guest patch
 
 The SDK SHALL retain the existing `wasmguest` Go API and runtime version
