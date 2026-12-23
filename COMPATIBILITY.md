@@ -96,8 +96,10 @@ repeated values. Extension `Operation` maps to `interface`. Legacy callbacks
 see `playback.watched` as `media.watched`. The adapter sends one poster (or
 `primary` or unslotted) artwork URL, and metadata fields of type `string`,
 `bool`, `int`, `float64` or `time.Time`; `url` values travel as text. Metadata
-search drops `Sequence`, `Index`, `Locale`, `MediaClass` and `ExternalIDs`,
-subtitle results drop `Format`, and downloads drop `ContentType` and
+search requests never carry `Sequence`, `Index` or `Locale`, fetch requests
+never carry `MediaClass`, and returned candidates drop `MediaClass` and
+`ExternalIDs`. Repeated response headers arrive joined as one value. Subtitle
+results drop `Format`, and downloads drop `ContentType` and
 `Language`. ABI v1 has no slots for legacy task
 `Outputs`, subtitle uploader or secondary artwork. New wire-only fields
 such as candidate origin countries require the canonical API.
