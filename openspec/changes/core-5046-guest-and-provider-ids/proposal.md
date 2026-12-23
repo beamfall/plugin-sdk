@@ -7,4 +7,5 @@ losing fields. Book parsers and scrapers also need shared ISBN and ASIN keys.
 
 - Align guest types and host calls with Core while retaining existing operations.
 - Accept `isbn` and `asin` as provider keys in parse hints and scraper lookups.
-- Coordinate a minor release for the breaking Go API changes.
+- Publish the canonical guest API in `wasmguest/abiv1` and adapt the existing
+  guest package to preserve Go source compatibility and runtime version 0.7.1.

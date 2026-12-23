@@ -2,7 +2,7 @@
 
 - [x] 1.1 Integrate ABI v1 wire corrections and verify operation coverage.
 - [x] 1.2 Extend and test the provider vocabulary and regenerate references.
-- [x] 1.3 Prepare minor release identity and migration notes.
+- [ ] 1.3 Prepare a module patch and verify both guest APIs and the release identity.
 
 ## 2. Rollout
 
