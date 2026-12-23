@@ -83,27 +83,27 @@ func TestHostCallHelpersAndMocks(t *testing.T) {
 			if req.SecretHeaders["X-Api-Key"] != "api-key" || req.SecretQuery["token"] != "query-token" {
 				t.Fatalf("unexpected secret bindings: headers=%v query=%v", req.SecretHeaders, req.SecretQuery)
 			}
-			if req.Headers["Accept"][0] != "application/json" || string(req.Body) != "ping" {
+			if req.Headers["Accept"] != "application/json" || req.Body != "ping" {
 				t.Fatalf("unexpected headers/body: %+v", req)
 			}
 		}, HTTPResponse{
 			StatusCode: 200,
-			Header:     map[string][]string{"Content-Type": {"application/json"}},
-			Body:       []byte(`{"ok":true}`),
+			Headers:    map[string]string{"Content-Type": "application/json"},
+			Body:       `{"ok":true}`,
 		})
 		defer restore()
 
 		resp, err := HTTPRequestCall(HTTPRequest{
 			URL:           "https://api.example.test/v1/items",
-			Headers:       map[string][]string{"Accept": {"application/json"}},
+			Headers:       map[string]string{"Accept": "application/json"},
 			SecretHeaders: map[string]string{"X-Api-Key": "api-key"},
 			SecretQuery:   map[string]string{"token": "query-token"},
-			Body:          []byte("ping"),
+			Body:          "ping",
 		})
 		if err != nil {
 			t.Fatalf("HTTPRequestCall: %v", err)
 		}
-		if resp.StatusCode != 200 || resp.Header["Content-Type"][0] != "application/json" || string(resp.Body) != `{"ok":true}` {
+		if resp.StatusCode != 200 || resp.Headers["Content-Type"] != "application/json" || resp.Body != `{"ok":true}` {
 			t.Fatalf("unexpected HTTPResponse: %+v", resp)
 		}
 	})
@@ -127,21 +127,28 @@ func TestHostCallHelpersAndMocks(t *testing.T) {
 			t.Fatal("expected error on negative StateList limit")
 		}
 
-		// StateGet found
+		// StateGet found (canonical {found, entry} envelope)
 		r1 := mockHostSuccess(t, MethodStateGet, func(payload json.RawMessage) {
 			var req StateGetRequest
 			_ = json.Unmarshal(payload, &req)
 			if req.Key != "cursor" {
 				t.Fatalf("key = %q, want cursor", req.Key)
 			}
-		}, StateEntry{Key: "cursor", Value: json.RawMessage(`{"page":2}`), UpdatedAt: now})
+		}, StateGetResponse{Found: true, Entry: &StateEntry{Key: "cursor", Value: json.RawMessage(`{"page":2}`), UpdatedAt: now}})
 		entry, err := StateGet("cursor")
 		r1()
 		if err != nil || entry == nil || entry.Key != "cursor" || string(entry.Value) != `{"page":2}` {
 			t.Fatalf("StateGet = %+v, %v", entry, err)
 		}
 
-		// StateGet not found (null)
+		// StateGet not found (canonical {found: false} and null)
+		rNotFound := mockHostSuccess(t, MethodStateGet, nil, StateGetResponse{Found: false})
+		missingWrap, err := StateGet("missing")
+		rNotFound()
+		if err != nil || missingWrap != nil {
+			t.Fatalf("missing StateGet (envelope) = %+v, %v, want (nil, nil)", missingWrap, err)
+		}
+
 		rNull := mockHostSuccess(t, MethodStateGet, nil, nil)
 		missing, err := StateGet("missing")
 		rNull()
@@ -210,10 +217,10 @@ func TestHostCallHelpersAndMocks(t *testing.T) {
 		r := mockHostSuccess(t, MethodLookupExternalIDs, func(payload json.RawMessage) {
 			var req ExternalIDLookupRequest
 			_ = json.Unmarshal(payload, &req)
-			if req.ProfileID != "prof-1" || len(req.IDs) != 1 || req.IDs[0].Scheme != "tmdb" || req.IDs[0].Value != "550" {
+			if req.ProfileID != "prof-1" || len(req.Queries) != 1 || req.Queries[0].Scheme != "tmdb" || req.Queries[0].Value != "550" {
 				t.Fatalf("unexpected ExternalIDLookupRequest: %+v", req)
 			}
-		}, map[string]string{"tmdb:550": "media-550"})
+		}, ExternalIDLookupResponse{Matches: map[string]string{"tmdb:550": "media-550"}})
 		matches, err := LookupExternalIDs("prof-1", []ExternalIDQuery{{Scheme: "tmdb", Value: "550"}})
 		r()
 		if err != nil || matches["tmdb:550"] != "media-550" {
@@ -273,15 +280,22 @@ func TestHostCallHelpersAndMocks(t *testing.T) {
 		rInv := mockHostSuccess(t, MethodExtensionInvoke, func(payload json.RawMessage) {
 			var req ExtensionInvokeRequest
 			_ = json.Unmarshal(payload, &req)
-			if req.ChildPluginID != "child-meta" || req.ExtensionPointID != "metadata-slot" || req.Operation != "enrich" || string(req.Payload) != `{"id":"1"}` {
+			if req.ChildPluginID != "child-meta" || req.ExtensionPointID != "metadata-slot" || req.Interface != "enrich" || string(req.Input) != `{"id":"1"}` {
 				t.Fatalf("unexpected ExtensionInvokeRequest: %+v", req)
 			}
-		}, map[string]any{"score": 1})
+		}, ExtensionInvokeResponse{OK: true, Output: json.RawMessage(`{"score":1}`)})
 		invData, err := InvokeExtension("child-meta", "metadata-slot", "enrich", json.RawMessage(`{"id":"1"}`))
 		rInv()
 		if err != nil || string(invData) != `{"score":1}` {
 			t.Fatalf("InvokeExtension = %s, %v", string(invData), err)
 		}
+
+		rInvErr := mockHostSuccess(t, MethodExtensionInvoke, nil, ExtensionInvokeResponse{OK: false, Error: "child failed"})
+		if _, err := InvokeExtension("child-meta", "metadata-slot", "enrich", json.RawMessage(`{"id":"1"}`)); err == nil || !strings.Contains(err.Error(), "child failed") {
+			rInvErr()
+			t.Fatalf("InvokeExtension error = %v, want child failed", err)
+		}
+		rInvErr()
 
 		rInvEmpty := mockHostSuccess(t, MethodExtensionInvoke, nil, nil)
 		invEmpty, err := InvokeExtension("child-meta", "metadata-slot", "", nil)
@@ -464,7 +478,7 @@ func TestHostCallHelpersAndMocks(t *testing.T) {
 			if req.LibraryID != "lib-1" || req.Name != "Favorites" || req.Description != "Auto list" {
 				t.Fatalf("unexpected CatalogCreateCollectionRequest: %+v", req)
 			}
-		}, CatalogCreateCollectionResponse{CollectionID: "col-1"})
+		}, CatalogCreateCollectionResponse{Collection: &CatalogCollection{ID: "col-1", LibraryID: "lib-1", Name: "Favorites"}})
 		colID, err := CatalogCreateCollection("lib-1", "Favorites", "Auto list")
 		rCol()
 		if err != nil || colID != "col-1" {
@@ -815,16 +829,16 @@ func main() {
 			}, nil
 		},
 		SubtitleSearch: func(_ map[string]string, _ wasmguest.SubtitleSearchRequest) (wasmguest.SubtitleSearchResponse, error) {
-			return wasmguest.SubtitleSearchResponse{Results: []wasmguest.SubtitleResult{{FileID: "f1", Language: "en"}}}, nil
+			return wasmguest.SubtitleSearchResponse{Results: []wasmguest.SubtitleSearchResult{{FileID: "f1", Language: "en"}}}, nil
 		},
 		SubtitleDownload: func(_ map[string]string, _ wasmguest.SubtitleDownloadRequest) (wasmguest.SubtitleDownloadResponse, error) {
-			return wasmguest.SubtitleDownloadResponse{ContentType: "text/vtt", Body: "WEBVTT\n"}, nil
+			return wasmguest.SubtitleDownloadResponse{Content: "WEBVTT\n", Format: "vtt"}, nil
 		},
-		RunScheduledTask: func(_ map[string]string, req wasmguest.ScheduledTaskRequest) (wasmguest.ScheduledTaskResponse, error) {
-			return wasmguest.ScheduledTaskResponse{Summary: req.TaskID, ItemsProcessed: 1}, nil
+		RunScheduledTask: func(_ map[string]string, req wasmguest.RunScheduledTaskRequest) (wasmguest.RunScheduledTaskResponse, error) {
+			return wasmguest.RunScheduledTaskResponse{OK: true, Summary: req.ScheduleID, ItemsProcessed: 1}, nil
 		},
 		OnEvent: func(_ map[string]string, req wasmguest.EventRequest) (wasmguest.EventResponse, error) {
-			return wasmguest.EventResponse{Handled: req.EventKind != ""}, nil
+			return wasmguest.EventResponse{OK: true, Handled: req.Event != ""}, nil
 		},
 		MetadataSearch: func(_ map[string]string, _ wasmguest.MetadataSearchRequest) (wasmguest.MetadataSearchResponse, error) {
 			return wasmguest.MetadataSearchResponse{Candidates: []wasmguest.MetadataCandidate{{ExternalID: "1", Title: "A"}}}, nil

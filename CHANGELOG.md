@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.8.0
+
+- **Breaking:** `wasmguest` Go types now follow Core's ABI v1 JSON envelopes
+  (CORE-5046). See [migration notes](COMPATIBILITY.md#v080-wasm-guest-migration).
+  The SDK compatibility version advances to `0.8.0`.
+- Parse hints and scraper lookup templates accept `isbn` and `asin`.
+- Includes the additional guest operations, parser context, media classes
+  and field types from #37.
+
 ## v0.7.10
 
 - Module patch: `const Version` stays `"0.7.1"`; the changes are additive and

@@ -185,7 +185,7 @@ func TestDispatchOperations(t *testing.T) {
 					return ParseFilenameBatchResponse{}, errors.New("unexpected count")
 				}
 				return ParseFilenameBatchResponse{
-					Items: []ParseFilenameResponse{
+					Results: []ParseFilenameResponse{
 						{Matched: true, Parsed: ParsedMedia{Title: "A"}},
 						{Matched: false},
 					},
@@ -200,7 +200,7 @@ func TestDispatchOperations(t *testing.T) {
 		if err := json.Unmarshal(resp.Data, &batchOut); err != nil {
 			t.Fatal(err)
 		}
-		if len(batchOut.Items) != 2 || !batchOut.Items[0].Matched || batchOut.Items[0].Parsed.Title != "A" {
+		if len(batchOut.Results) != 2 || !batchOut.Results[0].Matched || batchOut.Results[0].Parsed.Title != "A" {
 			t.Fatalf("unexpected batchOut: %+v", batchOut)
 		}
 
@@ -221,7 +221,7 @@ func TestDispatchOperations(t *testing.T) {
 		if err := json.Unmarshal(fbResp.Data, &fbOut); err != nil {
 			t.Fatal(err)
 		}
-		if len(fbOut.Items) != 2 || fbOut.Items[1].Parsed.Title != "/b.mkv" {
+		if len(fbOut.Results) != 2 || fbOut.Results[1].Parsed.Title != "/b.mkv" {
 			t.Fatalf("unexpected fallback batchOut: %+v", fbOut)
 		}
 
@@ -302,7 +302,7 @@ func TestDispatchOperations(t *testing.T) {
 		if err := json.Unmarshal(fbBatch.Data, &sbOut); err != nil {
 			t.Fatal(err)
 		}
-		if len(sbOut.Items) != 2 || sbOut.Items[0].Score != 0.92 {
+		if len(sbOut.Scores) != 2 || sbOut.Scores[0] != 0.92 {
 			t.Fatalf("unexpected ScoreCandidateBatchResponse: %+v", sbOut)
 		}
 
@@ -322,9 +322,9 @@ func TestDispatchOperations(t *testing.T) {
 					return ScoreCandidateBatchResponse{}, errors.New("direct batch boom")
 				}
 				if len(req.Items) > 0 && req.Items[0].Candidate.ID == "nan" {
-					return ScoreCandidateBatchResponse{Items: []ScoreCandidateResponse{{Score: math.NaN()}}}, nil
+					return ScoreCandidateBatchResponse{Scores: []float64{math.NaN()}}, nil
 				}
-				return ScoreCandidateBatchResponse{Items: []ScoreCandidateResponse{{Score: 0.75}}}, nil
+				return ScoreCandidateBatchResponse{Scores: []float64{0.75}}, nil
 			},
 		}
 		dbOK := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, ScoreCandidateBatchRequest{
@@ -459,11 +459,12 @@ func TestDispatchOperations(t *testing.T) {
 				}, nil
 			},
 			HandleExtension: func(_ map[string]string, req HandleExtensionRequest) (HandleExtensionResponse, error) {
-				if req.Operation == "fail" {
+				if req.Interface == "fail" {
 					return HandleExtensionResponse{}, errors.New("ext boom")
 				}
 				return HandleExtensionResponse{
-					Payload: json.RawMessage(`{"handled":"` + req.ExtensionPointID + `"}`),
+					OK:     true,
+					Output: json.RawMessage(`{"handled":"` + req.ExtensionPointID + `"}`),
 				}, nil
 			},
 		}
@@ -538,8 +539,9 @@ func TestDispatchOperations(t *testing.T) {
 		exResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpHandleExtension, nil, HandleExtensionRequest{
 			ParentPluginID:   "parent-plugin",
 			ExtensionPointID: "metadata-slot",
-			Operation:        "enrich",
-			Payload:          json.RawMessage(`{"id":"42"}`),
+			Interface:        "enrich",
+			InterfaceVersion: "1.0.0",
+			Input:            json.RawMessage(`{"id":"42"}`),
 		}), h))
 		if !exResp.OK {
 			t.Fatalf("unexpected handle_extension error: %s", exResp.Error)
@@ -548,8 +550,8 @@ func TestDispatchOperations(t *testing.T) {
 		if err := json.Unmarshal(exResp.Data, &exOut); err != nil {
 			t.Fatal(err)
 		}
-		if string(exOut.Payload) != `{"handled":"metadata-slot"}` {
-			t.Fatalf("unexpected HandleExtensionResponse: %s", string(exOut.Payload))
+		if !exOut.OK || string(exOut.Output) != `{"handled":"metadata-slot"}` {
+			t.Fatalf("unexpected HandleExtensionResponse: %+v", exOut)
 		}
 
 		for _, tc := range []struct {
@@ -560,7 +562,7 @@ func TestDispatchOperations(t *testing.T) {
 			{OpSurfaceQuery, nil},
 			{OpSurfaceAction, SurfaceActionRequest{ActionID: "fail"}},
 			{OpSurfaceAction, nil},
-			{OpHandleExtension, HandleExtensionRequest{Operation: "fail"}},
+			{OpHandleExtension, HandleExtensionRequest{Interface: "fail"}},
 			{OpHandleExtension, nil},
 		} {
 			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
@@ -577,22 +579,20 @@ func TestDispatchOperations(t *testing.T) {
 				case "fail":
 					return SubtitleSearchResponse{}, errors.New("subtitle search boom")
 				case "nan":
-					return SubtitleSearchResponse{Results: []SubtitleResult{{FileID: "f1", Language: "en", Score: math.NaN()}}}, nil
+					return SubtitleSearchResponse{Results: []SubtitleSearchResult{{FileID: "f1", Language: "en", Rating: math.NaN()}}}, nil
 				case "inf":
-					return SubtitleSearchResponse{Results: []SubtitleResult{{FileID: "f1", Language: "en", Score: math.Inf(1)}}}, nil
+					return SubtitleSearchResponse{Results: []SubtitleSearchResult{{FileID: "f1", Language: "en", Rating: math.Inf(1)}}}, nil
 				}
 				return SubtitleSearchResponse{
-					Results: []SubtitleResult{{
-						FileID:          "sub-123",
-						Language:        req.Languages[0],
-						Format:          "srt",
-						Name:            "Horizon.en.srt",
-						Uploader:        "captions-bot",
-						DownloadCount:   42,
-						HashMatched:     req.OSHash != "",
-						HearingImpaired: false,
-						Forced:          false,
-						Score:           0.98,
+					Results: []SubtitleSearchResult{{
+						FileID:    "sub-123",
+						Language:  req.Languages[0],
+						Release:   "Horizon.en.srt",
+						Rating:    0.98,
+						Downloads: 42,
+						HashMatch: req.OSHash != "",
+						SDH:       false,
+						Forced:    false,
 					}},
 				}, nil
 			},
@@ -602,17 +602,13 @@ func TestDispatchOperations(t *testing.T) {
 					return SubtitleDownloadResponse{}, errors.New("subtitle download boom")
 				case "sub-bytes":
 					return SubtitleDownloadResponse{
-						ContentType: "application/x-subrip",
-						Format:      "srt",
-						Language:    "en",
-						Data:        []byte("1\n00:00:01,000 --> 00:00:02,000\nHello\n"),
+						ContentBase64: "MQowMDowMDowMSwwMDAgLS0+IDAwOjAwOjAyLDAwMApIZWxsbwo=",
+						Format:        "srt",
 					}, nil
 				}
 				return SubtitleDownloadResponse{
-					ContentType: "text/vtt",
-					Format:      "vtt",
-					Language:    "en",
-					Body:        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n",
+					Content: "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n",
+					Format:  "vtt",
 				}, nil
 			},
 		}
@@ -622,7 +618,7 @@ func TestDispatchOperations(t *testing.T) {
 			ByteSize:  734003200,
 			Title:     "Horizon",
 			Year:      2024,
-			Sequence:  "1",
+			Sequence:  1,
 			Index:     2,
 			Languages: []string{"en", "es"},
 		}), h))
@@ -633,11 +629,11 @@ func TestDispatchOperations(t *testing.T) {
 		if err := json.Unmarshal(sResp.Data, &sOut); err != nil {
 			t.Fatal(err)
 		}
-		if len(sOut.Results) != 1 || sOut.Results[0].FileID != "sub-123" || !sOut.Results[0].HashMatched || sOut.Results[0].Score != 0.98 {
+		if len(sOut.Results) != 1 || sOut.Results[0].FileID != "sub-123" || !sOut.Results[0].HashMatch || sOut.Results[0].Rating != 0.98 {
 			t.Fatalf("unexpected SubtitleSearchResponse: %+v", sOut)
 		}
 
-		// Download as UTF-8 Body
+		// Download as UTF-8 Content
 		dBodyResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpSubtitleDownload, nil, SubtitleDownloadRequest{
 			FileID: "sub-123",
 		}), h))
@@ -648,11 +644,11 @@ func TestDispatchOperations(t *testing.T) {
 		if err := json.Unmarshal(dBodyResp.Data, &dBodyOut); err != nil {
 			t.Fatal(err)
 		}
-		if dBodyOut.ContentType != "text/vtt" || !strings.Contains(dBodyOut.Body, "WEBVTT") {
-			t.Fatalf("unexpected SubtitleDownloadResponse (body): %+v", dBodyOut)
+		if dBodyOut.Format != "vtt" || !strings.Contains(dBodyOut.Content, "WEBVTT") {
+			t.Fatalf("unexpected SubtitleDownloadResponse (content): %+v", dBodyOut)
 		}
 
-		// Download as raw Data bytes
+		// Download as ContentBase64
 		dBytesResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpSubtitleDownload, nil, SubtitleDownloadRequest{
 			FileID: "sub-bytes",
 		}), h))
@@ -663,8 +659,8 @@ func TestDispatchOperations(t *testing.T) {
 		if err := json.Unmarshal(dBytesResp.Data, &dBytesOut); err != nil {
 			t.Fatal(err)
 		}
-		if dBytesOut.ContentType != "application/x-subrip" || !strings.Contains(string(dBytesOut.Data), "Hello") {
-			t.Fatalf("unexpected SubtitleDownloadResponse (bytes): %+v", dBytesOut)
+		if dBytesOut.Format != "srt" || dBytesOut.ContentBase64 == "" {
+			t.Fatalf("unexpected SubtitleDownloadResponse (base64): %+v", dBytesOut)
 		}
 
 		for _, tc := range []struct {
@@ -688,55 +684,51 @@ func TestDispatchOperations(t *testing.T) {
 	t.Run("run_scheduled_task and on_event", func(t *testing.T) {
 		ts := time.Date(2026, 12, 7, 15, 30, 0, 0, time.UTC)
 		h := Handler{
-			RunScheduledTask: func(cfg map[string]string, req ScheduledTaskRequest) (ScheduledTaskResponse, error) {
-				if req.TaskID == "fail" {
-					return ScheduledTaskResponse{}, errors.New("task boom")
+			RunScheduledTask: func(cfg map[string]string, req RunScheduledTaskRequest) (RunScheduledTaskResponse, error) {
+				if req.ScheduleID == "fail" {
+					return RunScheduledTaskResponse{}, errors.New("task boom")
 				}
-				return ScheduledTaskResponse{
-					Summary:        "built collections for " + req.TaskID,
+				return RunScheduledTaskResponse{
+					OK:             true,
+					Summary:        "built collections for " + req.ScheduleID,
 					ItemsProcessed: 18,
-					Outputs:        map[string]any{"manual": req.Manual, "mode": cfg["mode"]},
 				}, nil
 			},
 			OnEvent: func(_ map[string]string, req EventRequest) (EventResponse, error) {
-				if req.EventKind == "fail" {
+				if req.Event == "fail" {
 					return EventResponse{}, errors.New("event boom")
 				}
 				return EventResponse{
-					Handled: req.Watched && req.ExternalIDs["tmdb"] == "550",
-					Summary: "scrobbled " + req.Title,
+					OK:      true,
+					Handled: req.ProfileID == "prof-1" && req.Payload["tmdb"] == "550",
+					Summary: "scrobbled " + req.MediaID,
 				}, nil
 			},
 		}
 
-		tResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpRunScheduledTask, map[string]string{"mode": "nightly"}, ScheduledTaskRequest{
-			TaskID:      "auto-collections",
-			ScheduledAt: ts,
-			Manual:      true,
+		tResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpRunScheduledTask, map[string]string{"mode": "nightly"}, RunScheduledTaskRequest{
+			ScheduleID:  "auto-collections",
+			TriggeredAt: ts,
+			Payload:     json.RawMessage(`{"manual":true}`),
 		}), h))
 		if !tResp.OK {
 			t.Fatalf("unexpected run_scheduled_task error: %s", tResp.Error)
 		}
-		var tOut ScheduledTaskResponse
+		var tOut RunScheduledTaskResponse
 		if err := json.Unmarshal(tResp.Data, &tOut); err != nil {
 			t.Fatal(err)
 		}
-		if tOut.ItemsProcessed != 18 || tOut.Outputs["mode"] != "nightly" || tOut.Outputs["manual"] != true {
-			t.Fatalf("unexpected ScheduledTaskResponse: %+v", tOut)
+		if !tOut.OK || tOut.ItemsProcessed != 18 || tOut.Summary != "built collections for auto-collections" {
+			t.Fatalf("unexpected RunScheduledTaskResponse: %+v", tOut)
 		}
 
 		eResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpOnEvent, nil, EventRequest{
-			EventKind:       "media.watched",
-			MediaID:         "m-550",
-			LibraryID:       "lib-films",
-			ProfileID:       "prof-1",
-			Title:           "Horizon",
-			Year:            2024,
-			PositionSeconds: 5400,
-			DurationSeconds: 5400,
-			Watched:         true,
-			ExternalIDs:     map[string]string{"tmdb": "550"},
-			OccurredAt:      ts,
+			Event:      "playback.watched",
+			OccurredAt: ts,
+			MediaID:    "m-550",
+			LibraryID:  "lib-films",
+			ProfileID:  "prof-1",
+			Payload:    map[string]any{"tmdb": "550", "watched": true},
 		}), h))
 		if !eResp.OK {
 			t.Fatalf("unexpected on_event error: %s", eResp.Error)
@@ -745,7 +737,7 @@ func TestDispatchOperations(t *testing.T) {
 		if err := json.Unmarshal(eResp.Data, &eOut); err != nil {
 			t.Fatal(err)
 		}
-		if !eOut.Handled || eOut.Summary != "scrobbled Horizon" {
+		if !eOut.OK || !eOut.Handled || eOut.Summary != "scrobbled m-550" {
 			t.Fatalf("unexpected EventResponse: %+v", eOut)
 		}
 
@@ -753,9 +745,9 @@ func TestDispatchOperations(t *testing.T) {
 			op      string
 			payload any
 		}{
-			{OpRunScheduledTask, ScheduledTaskRequest{TaskID: "fail"}},
+			{OpRunScheduledTask, RunScheduledTaskRequest{ScheduleID: "fail"}},
 			{OpRunScheduledTask, nil},
-			{OpOnEvent, EventRequest{EventKind: "fail"}},
+			{OpOnEvent, EventRequest{Event: "fail"}},
 			{OpOnEvent, nil},
 		} {
 			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
@@ -772,20 +764,20 @@ func TestDispatchOperations(t *testing.T) {
 				case "fail":
 					return MetadataSearchResponse{}, errors.New("meta search boom")
 				case "nan":
-					return MetadataSearchResponse{Candidates: []MetadataCandidate{{ExternalID: "x", Title: "X", Confidence: math.NaN()}}}, nil
+					return MetadataSearchResponse{Candidates: []MetadataCandidate{{ExternalID: "x", Title: "X", Score: math.NaN()}}}, nil
 				case "inf":
-					return MetadataSearchResponse{Candidates: []MetadataCandidate{{ExternalID: "x", Title: "X", Confidence: math.Inf(-1)}}}, nil
+					return MetadataSearchResponse{Candidates: []MetadataCandidate{{ExternalID: "x", Title: "X", Score: math.Inf(-1)}}}, nil
 				}
 				return MetadataSearchResponse{
 					Candidates: []MetadataCandidate{{
-						ExternalID:  "ext-900",
-						Title:       req.Query,
-						Year:        req.Year,
-						Summary:     "Matched summary",
-						MediaClass:  req.MediaClass,
-						ArtworkURL:  "https://art.example.test/900.jpg",
-						Confidence:  0.95,
-						ExternalIDs: map[string]string{"ext": "900"},
+						ExternalID: "ext-900",
+						Scheme:     "tmdb",
+						Title:      req.Query,
+						Year:       req.Year,
+						Summary:    "Matched summary",
+						ImageURL:   "https://art.example.test/900.jpg",
+						Score:      0.95,
+						Fields:     map[string]any{"mediaClass": req.MediaClass},
 					}},
 				}, nil
 			},
@@ -794,18 +786,17 @@ func TestDispatchOperations(t *testing.T) {
 					return MetadataFetchResponse{}, errors.New("meta fetch boom")
 				}
 				return MetadataFetchResponse{
+					ExternalID:  req.ExternalID,
 					Title:       "Horizon",
 					Year:        2024,
 					Summary:     "Detailed synopsis in " + req.Locale,
-					Fields:      map[string]any{"studio": "Example Pictures", "rating": 8.4},
+					ImageURL:    "https://art.example.test/900-primary.jpg",
 					ExternalIDs: map[string]string{"ext": req.ExternalID},
-					Artwork: []MetadataArtwork{{
-						Slot:     "primary",
-						URL:      "https://art.example.test/900-primary.jpg",
-						Language: req.Locale,
-						Width:    1000,
-						Height:   1500,
-					}},
+					Fields: []CatalogMetadataField{
+						{Name: "studio", Type: "text", Text: "Example Pictures"},
+						{Name: "rating", Type: "number", Number: 8.4},
+					},
+					Tags: []string{"sci-fi"},
 				}, nil
 			},
 		}
@@ -814,10 +805,8 @@ func TestDispatchOperations(t *testing.T) {
 			Query:       "Horizon",
 			Year:        2024,
 			MediaClass:  "video",
-			Sequence:    "1",
-			Index:       1,
 			ExternalIDs: map[string]string{"ext": "900"},
-			Locale:      "en",
+			Limit:       10,
 		}), h))
 		if !msResp.OK {
 			t.Fatalf("unexpected metadata_search error: %s", msResp.Error)
@@ -826,13 +815,14 @@ func TestDispatchOperations(t *testing.T) {
 		if err := json.Unmarshal(msResp.Data, &msOut); err != nil {
 			t.Fatal(err)
 		}
-		if len(msOut.Candidates) != 1 || msOut.Candidates[0].ExternalID != "ext-900" || msOut.Candidates[0].Confidence != 0.95 {
+		if len(msOut.Candidates) != 1 || msOut.Candidates[0].ExternalID != "ext-900" || msOut.Candidates[0].Score != 0.95 {
 			t.Fatalf("unexpected MetadataSearchResponse: %+v", msOut)
 		}
 
 		mfResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpMetadataFetch, nil, MetadataFetchRequest{
 			ExternalID: "ext-900",
-			MediaClass: "video",
+			Scheme:     "tmdb",
+			MediaID:    "m-900",
 			Locale:     "en",
 		}), h))
 		if !mfResp.OK {
@@ -842,7 +832,7 @@ func TestDispatchOperations(t *testing.T) {
 		if err := json.Unmarshal(mfResp.Data, &mfOut); err != nil {
 			t.Fatal(err)
 		}
-		if mfOut.Title != "Horizon" || len(mfOut.Artwork) != 1 || mfOut.Artwork[0].Slot != "primary" || mfOut.Fields["studio"] != "Example Pictures" {
+		if mfOut.Title != "Horizon" || len(mfOut.Fields) != 2 || mfOut.Fields[0].Text != "Example Pictures" || len(mfOut.Tags) != 1 {
 			t.Fatalf("unexpected MetadataFetchResponse: %+v", mfOut)
 		}
 

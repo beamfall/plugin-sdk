@@ -125,7 +125,7 @@ CatalogSetArtwork imports artwork bytes into a named slot on a visible Media ite
 func CatalogWriteMarkers(mediaID, method string, markers []MarkerWrite) error
 ```
 
-CatalogWriteMarkers persists plugin-detected timeline point or range markers on a visible Media item ("catalog.write\_markers", requires write-metadata). Manual user markers always win in Core and are never overwritten.
+CatalogWriteMarkers persists plugin-detected timeline point or range markers on a visible Media item ("catalog.write\_markers", requires write-markers). Manual user markers always win in Core and are never overwritten.
 
 ## func CatalogWriteMetadata
 
@@ -146,7 +146,7 @@ Dispatch decodes one raw ABIRequest JSON payload, invokes the matching callback 
 ## func InvokeExtension
 
 ```go
-func InvokeExtension(childPluginID, extensionPointID, operation string, payload json.RawMessage) (json.RawMessage, error)
+func InvokeExtension(childPluginID, extensionPointID, iface string, input json.RawMessage) (json.RawMessage, error)
 ```
 
 InvokeExtension brokers a Core-mediated call into an active bound child extension provider via "extension.invoke".
@@ -162,7 +162,7 @@ Log emits a structured log event through the beamfall\_host "log" RPC.
 ## func LookupExternalIDs
 
 ```go
-func LookupExternalIDs(profileID string, ids []ExternalIDQuery) (map[string]string, error)
+func LookupExternalIDs(profileID string, queries []ExternalIDQuery) (map[string]string, error)
 ```
 
 LookupExternalIDs resolves external catalog identifiers against Core Libraries visible under the plugin's grant and the acting profile's Reveal scope ("catalog.lookup\_external\_ids").
@@ -282,6 +282,8 @@ type Candidate struct {
 	SequencePresent bool
 	IndexPresent    bool
 	Popularity      float64
+	OriginCountries []string
+	SeasonCount     int
 }
 ```
 
@@ -297,6 +299,19 @@ type CatalogAddCollectionMediaRequest struct {
 ```
 
 CatalogAddCollectionMediaRequest encodes inputs for "catalog.add\_collection\_media".
+
+## type CatalogCollection
+
+```go
+type CatalogCollection struct {
+	ID        string `json:"id"`
+	LibraryID string `json:"libraryID"`
+	Name      string `json:"name"`
+	ItemCount int    `json:"itemCount,omitempty"`
+}
+```
+
+CatalogCollection represents a created or updated Collection returned by "catalog.create\_collection" and "catalog.add\_collection\_media".
 
 ## type CatalogCreateCollectionRequest
 
@@ -314,8 +329,9 @@ CatalogCreateCollectionRequest encodes inputs for "catalog.create\_collection".
 
 ```go
 type CatalogCreateCollectionResponse struct {
-	CollectionID string `json:"collectionID"`
-	ID           string `json:"id,omitempty"`
+	Collection   *CatalogCollection `json:"collection,omitempty"`
+	CollectionID string             `json:"collectionID,omitempty"`
+	ID           string             `json:"id,omitempty"`
 }
 ```
 
@@ -336,7 +352,8 @@ CatalogGetMediaRequest encodes inputs for "catalog.get\_media".
 
 ```go
 type CatalogMediaDetail struct {
-	MediaID         string            `json:"mediaID"`
+	ID              string            `json:"id,omitempty"`
+	MediaID         string            `json:"mediaID,omitempty"`
 	LibraryID       string            `json:"libraryID,omitempty"`
 	Title           string            `json:"title"`
 	Year            int               `json:"year,omitempty"`
@@ -365,7 +382,8 @@ CatalogGetMedia fetches Reveal-filtered metadata for one Media item ("catalog.ge
 
 ```go
 type CatalogMediaSummary struct {
-	MediaID         string            `json:"mediaID"`
+	ID              string            `json:"id,omitempty"`
+	MediaID         string            `json:"mediaID,omitempty"`
 	LibraryID       string            `json:"libraryID,omitempty"`
 	Title           string            `json:"title"`
 	Year            int               `json:"year,omitempty"`
@@ -374,6 +392,7 @@ type CatalogMediaSummary struct {
 	Sequence        string            `json:"sequence,omitempty"`
 	Index           int               `json:"index,omitempty"`
 	ExternalIDs     map[string]string `json:"externalIDs,omitempty"`
+	Fields          map[string]any    `json:"fields,omitempty"`
 }
 ```
 
@@ -386,6 +405,14 @@ func CatalogSearch(query, libraryID, profileID string, limit int) ([]CatalogMedi
 ```
 
 CatalogSearch searches Reveal-filtered catalog items visible under the plugin's approved read-catalog grant ("catalog.search").
+
+## type CatalogMetadataField
+
+```go
+type CatalogMetadataField = MetadataFieldWrite
+```
+
+CatalogMetadataField is an alias for MetadataFieldWrite matching Core's wasmrt.CatalogMetadataField wire representation.
 
 ## type CatalogSearchRequest
 
@@ -439,27 +466,23 @@ CatalogWriteMetadataRequest encodes inputs for "catalog.write\_metadata".
 
 ```go
 type EventRequest struct {
-	EventKind       string            `json:"eventKind"`
-	MediaID         string            `json:"mediaID,omitempty"`
-	LibraryID       string            `json:"libraryID,omitempty"`
-	ProfileID       string            `json:"profileID,omitempty"`
-	Title           string            `json:"title,omitempty"`
-	Year            int               `json:"year,omitempty"`
-	PositionSeconds int               `json:"positionSeconds,omitempty"`
-	DurationSeconds int               `json:"durationSeconds,omitempty"`
-	Watched         bool              `json:"watched,omitempty"`
-	ExternalIDs     map[string]string `json:"externalIDs,omitempty"`
-	OccurredAt      time.Time         `json:"occurredAt,omitempty"`
+	Event      string         `json:"event"`
+	OccurredAt time.Time      `json:"occurredAt"`
+	MediaID    string         `json:"mediaID,omitempty"`
+	LibraryID  string         `json:"libraryID,omitempty"`
+	ProfileID  string         `json:"profileID,omitempty"`
+	Payload    map[string]any `json:"payload,omitempty"`
 }
 ```
 
-EventRequest encodes inputs for OpOnEvent (server lifecycle and playback events such as media.added, playback.started, playback.progress, playback.stopped, and media.watched).
+EventRequest encodes inputs for OpOnEvent (server lifecycle and playback events: library.scanned, media.added, media.removed, media.updated, playback.started, playback.stopped, and playback.watched).
 
 ## type EventResponse
 
 ```go
 type EventResponse struct {
-	Handled bool   `json:"handled"`
+	OK      bool   `json:"ok"`
+	Handled bool   `json:"handled,omitempty"`
 	Summary string `json:"summary,omitempty"`
 }
 ```
@@ -470,7 +493,9 @@ EventResponse encodes outputs for OpOnEvent.
 
 ```go
 type ExtensionDescriptor struct {
-	PluginID         string `json:"pluginID"`
+	PluginID         string `json:"pluginID,omitempty"`
+	ChildPluginID    string `json:"childPluginID,omitempty"`
+	ParentPluginID   string `json:"parentPluginID,omitempty"`
 	ExtensionPointID string `json:"extensionPointID"`
 	Interface        string `json:"interface"`
 	InterfaceVersion string `json:"interfaceVersion"`
@@ -494,12 +519,26 @@ ListExtensions discovers active child extensions bound to extensionPointID (or a
 type ExtensionInvokeRequest struct {
 	ChildPluginID    string          `json:"childPluginID"`
 	ExtensionPointID string          `json:"extensionPointID"`
-	Operation        string          `json:"operation,omitempty"`
-	Payload          json.RawMessage `json:"payload,omitempty"`
+	Interface        string          `json:"interface,omitempty"`
+	Input            json.RawMessage `json:"input,omitempty"`
 }
 ```
 
 ExtensionInvokeRequest encodes inputs for "extension.invoke".
+
+## type ExtensionInvokeResponse
+
+```go
+type ExtensionInvokeResponse struct {
+	OK           bool            `json:"ok"`
+	Error        string          `json:"error,omitempty"`
+	Output       json.RawMessage `json:"output,omitempty"`
+	DurationMS   int64           `json:"durationMS,omitempty"`
+	CapabilityOK bool            `json:"capabilityOK,omitempty"`
+}
+```
+
+ExtensionInvokeResponse encodes outputs from "extension.invoke".
 
 ## type ExtensionListRequest
 
@@ -526,11 +565,21 @@ ExtensionListResult encodes outputs from "extension.list".
 ```go
 type ExternalIDLookupRequest struct {
 	ProfileID string            `json:"profileID,omitempty"`
-	IDs       []ExternalIDQuery `json:"ids"`
+	Queries   []ExternalIDQuery `json:"queries"`
 }
 ```
 
 ExternalIDLookupRequest encodes inputs for "catalog.lookup\_external\_ids".
+
+## type ExternalIDLookupResponse
+
+```go
+type ExternalIDLookupResponse struct {
+	Matches map[string]string `json:"matches"`
+}
+```
+
+ExternalIDLookupResponse encodes outputs from "catalog.lookup\_external\_ids".
 
 ## type ExternalIDQuery
 
@@ -584,12 +633,13 @@ FormatWebhookResponse encodes outputs for OpFormatWebhook. Delivery URL and HTTP
 
 ```go
 type HTTPRequest struct {
-	Method        string              `json:"method"`
-	URL           string              `json:"url"`
-	Headers       map[string][]string `json:"headers,omitempty"`
-	SecretHeaders map[string]string   `json:"secretHeaders,omitempty"`
-	SecretQuery   map[string]string   `json:"secretQuery,omitempty"`
-	Body          []byte              `json:"body,omitempty"`
+	Method        string            `json:"method"`
+	URL           string            `json:"url"`
+	Headers       map[string]string `json:"headers,omitempty"`
+	SecretHeaders map[string]string `json:"secretHeaders,omitempty"`
+	SecretQuery   map[string]string `json:"secretQuery,omitempty"`
+	Body          string            `json:"body,omitempty"`
+	BodyBase64    string            `json:"bodyBase64,omitempty"`
 }
 ```
 
@@ -599,9 +649,10 @@ HTTPRequest describes an outbound HTTP request executed by Core's outbound proxy
 
 ```go
 type HTTPResponse struct {
-	StatusCode int                 `json:"statusCode"`
-	Header     map[string][]string `json:"header,omitempty"`
-	Body       []byte              `json:"body,omitempty"`
+	StatusCode int               `json:"statusCode"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Body       string            `json:"body,omitempty"`
+	BodyBase64 string            `json:"bodyBase64,omitempty"`
 }
 ```
 
@@ -619,10 +670,11 @@ HTTPRequestCall performs an outbound HTTP request through Core's SSRF-hardened o
 
 ```go
 type HandleExtensionRequest struct {
-	ParentPluginID   string          `json:"parentPluginID,omitempty"`
+	ParentPluginID   string          `json:"parentPluginID"`
 	ExtensionPointID string          `json:"extensionPointID"`
-	Operation        string          `json:"operation,omitempty"`
-	Payload          json.RawMessage `json:"payload,omitempty"`
+	Interface        string          `json:"interface,omitempty"`
+	InterfaceVersion string          `json:"interfaceVersion,omitempty"`
+	Input            json.RawMessage `json:"input"`
 }
 ```
 
@@ -632,7 +684,9 @@ HandleExtensionRequest encodes inputs for a child extension provider's OpHandleE
 
 ```go
 type HandleExtensionResponse struct {
-	Payload json.RawMessage `json:"payload,omitempty"`
+	OK     bool            `json:"ok"`
+	Error  string          `json:"error,omitempty"`
+	Output json.RawMessage `json:"output,omitempty"`
 }
 ```
 
@@ -653,7 +707,7 @@ type Handler struct {
 	HandleExtension      func(cfg map[string]string, req HandleExtensionRequest) (HandleExtensionResponse, error)
 	SubtitleSearch       func(cfg map[string]string, req SubtitleSearchRequest) (SubtitleSearchResponse, error)
 	SubtitleDownload     func(cfg map[string]string, req SubtitleDownloadRequest) (SubtitleDownloadResponse, error)
-	RunScheduledTask     func(cfg map[string]string, req ScheduledTaskRequest) (ScheduledTaskResponse, error)
+	RunScheduledTask     func(cfg map[string]string, req RunScheduledTaskRequest) (RunScheduledTaskResponse, error)
 	OnEvent              func(cfg map[string]string, req EventRequest) (EventResponse, error)
 	MetadataSearch       func(cfg map[string]string, req MetadataSearchRequest) (MetadataSearchResponse, error)
 	MetadataFetch        func(cfg map[string]string, req MetadataFetchRequest) (MetadataFetchResponse, error)
@@ -955,32 +1009,18 @@ type MetaField struct {
 
 MetaField displays one bounded plain-text key/value badge on a surface card.
 
-## type MetadataArtwork
-
-```go
-type MetadataArtwork struct {
-	Slot     string `json:"slot"`
-	URL      string `json:"url,omitempty"`
-	Language string `json:"language,omitempty"`
-	Width    int    `json:"width,omitempty"`
-	Height   int    `json:"height,omitempty"`
-}
-```
-
-MetadataArtwork describes one artwork candidate returned by OpMetadataFetch. Core fetches approved HTTPS URLs itself without overwriting locked slots.
-
 ## type MetadataCandidate
 
 ```go
 type MetadataCandidate struct {
-	ExternalID  string            `json:"externalID"`
-	Title       string            `json:"title"`
-	Year        int               `json:"year,omitempty"`
-	Summary     string            `json:"summary,omitempty"`
-	MediaClass  string            `json:"mediaClass,omitempty"`
-	ArtworkURL  string            `json:"artworkURL,omitempty"`
-	Confidence  float64           `json:"confidence,omitempty"`
-	ExternalIDs map[string]string `json:"externalIDs,omitempty"`
+	ExternalID string         `json:"externalID"`
+	Scheme     string         `json:"scheme,omitempty"`
+	Title      string         `json:"title"`
+	Year       int            `json:"year,omitempty"`
+	Summary    string         `json:"summary,omitempty"`
+	ImageURL   string         `json:"imageURL,omitempty"`
+	Score      float64        `json:"score,omitempty"`
+	Fields     map[string]any `json:"fields,omitempty"`
 }
 ```
 
@@ -991,7 +1031,8 @@ MetadataCandidate describes one candidate match returned by OpMetadataSearch.
 ```go
 type MetadataFetchRequest struct {
 	ExternalID string `json:"externalID"`
-	MediaClass string `json:"mediaClass,omitempty"`
+	Scheme     string `json:"scheme,omitempty"`
+	MediaID    string `json:"mediaID,omitempty"`
 	Locale     string `json:"locale,omitempty"`
 }
 ```
@@ -1002,12 +1043,14 @@ MetadataFetchRequest encodes inputs for OpMetadataFetch.
 
 ```go
 type MetadataFetchResponse struct {
-	Title       string            `json:"title,omitempty"`
-	Year        int               `json:"year,omitempty"`
-	Summary     string            `json:"summary,omitempty"`
-	Fields      map[string]any    `json:"fields,omitempty"`
-	ExternalIDs map[string]string `json:"externalIDs,omitempty"`
-	Artwork     []MetadataArtwork `json:"artwork,omitempty"`
+	ExternalID  string                 `json:"externalID,omitempty"`
+	Title       string                 `json:"title,omitempty"`
+	Year        int                    `json:"year,omitempty"`
+	Summary     string                 `json:"summary,omitempty"`
+	ImageURL    string                 `json:"imageURL,omitempty"`
+	ExternalIDs map[string]string      `json:"externalIDs,omitempty"`
+	Fields      []CatalogMetadataField `json:"fields,omitempty"`
+	Tags        []string               `json:"tags,omitempty"`
 }
 ```
 
@@ -1032,13 +1075,11 @@ MetadataFieldWrite describes one typed field edit for "catalog.write\_metadata".
 
 ```go
 type MetadataSearchRequest struct {
-	Query       string            `json:"query,omitempty"`
+	Query       string            `json:"query"`
 	Year        int               `json:"year,omitempty"`
 	MediaClass  string            `json:"mediaClass,omitempty"`
-	Sequence    string            `json:"sequence,omitempty"`
-	Index       int               `json:"index,omitempty"`
 	ExternalIDs map[string]string `json:"externalIDs,omitempty"`
-	Locale      string            `json:"locale,omitempty"`
+	Limit       int               `json:"limit,omitempty"`
 }
 ```
 
@@ -1090,7 +1131,7 @@ ParseFilenameBatchRequest encodes a batch of filename parse inputs for OpParseFi
 
 ```go
 type ParseFilenameBatchResponse struct {
-	Items []ParseFilenameResponse `json:"items"`
+	Results []ParseFilenameResponse `json:"results"`
 }
 ```
 
@@ -1102,7 +1143,7 @@ ParseFilenameBatchResponse encodes outputs for OpParseFilenameBatch.
 type ParseFilenameRequest struct {
 	Path    string       `json:"path"`
 	Probe   ParseProbe   `json:"probe"`
-	Context ParseContext `json:"context,omitempty"`
+	Context ParseContext `json:"context,omitzero"`
 }
 ```
 
@@ -1247,6 +1288,30 @@ type RunActionResponse struct {
 
 RunActionResponse encodes outputs for OpRunAction.
 
+## type RunScheduledTaskRequest
+
+```go
+type RunScheduledTaskRequest struct {
+	ScheduleID  string          `json:"scheduleID"`
+	TriggeredAt time.Time       `json:"triggeredAt"`
+	Payload     json.RawMessage `json:"payload,omitempty"`
+}
+```
+
+RunScheduledTaskRequest encodes inputs for OpRunScheduledTask.
+
+## type RunScheduledTaskResponse
+
+```go
+type RunScheduledTaskResponse struct {
+	OK             bool   `json:"ok"`
+	Summary        string `json:"summary,omitempty"`
+	ItemsProcessed int    `json:"itemsProcessed,omitempty"`
+}
+```
+
+RunScheduledTaskResponse encodes outputs for OpRunScheduledTask.
+
 ## type ScheduleSlot
 
 ```go
@@ -1276,30 +1341,6 @@ type ScheduleWindow struct {
 
 ScheduleWindow mirrors sdk.ScheduleWindow over the ABI v1 wire format.
 
-## type ScheduledTaskRequest
-
-```go
-type ScheduledTaskRequest struct {
-	TaskID      string    `json:"taskID"`
-	ScheduledAt time.Time `json:"scheduledAt,omitempty"`
-	Manual      bool      `json:"manual,omitempty"`
-}
-```
-
-ScheduledTaskRequest encodes inputs for OpRunScheduledTask.
-
-## type ScheduledTaskResponse
-
-```go
-type ScheduledTaskResponse struct {
-	Summary        string         `json:"summary,omitempty"`
-	ItemsProcessed int            `json:"itemsProcessed,omitempty"`
-	Outputs        map[string]any `json:"outputs,omitempty"`
-}
-```
-
-ScheduledTaskResponse encodes outputs for OpRunScheduledTask.
-
 ## type ScoreCandidateBatchRequest
 
 ```go
@@ -1314,7 +1355,7 @@ ScoreCandidateBatchRequest encodes a batch of match scoring inputs for OpScoreCa
 
 ```go
 type ScoreCandidateBatchResponse struct {
-	Items []ScoreCandidateResponse `json:"items"`
+	Scores []float64 `json:"scores"`
 }
 ```
 
@@ -1457,6 +1498,17 @@ type StateGetRequest struct {
 
 StateGetRequest encodes inputs for "state.get".
 
+## type StateGetResponse
+
+```go
+type StateGetResponse struct {
+	Found bool        `json:"found"`
+	Entry *StateEntry `json:"entry,omitempty"`
+}
+```
+
+StateGetResponse encodes the envelope returned by "state.get".
+
 ## type StateListRequest
 
 ```go
@@ -1483,7 +1535,7 @@ StatePutRequest encodes inputs for "state.put".
 
 ```go
 type SubtitleDownloadRequest struct {
-	FileID string `json:"fileID"`
+	FileID string `json:"fileId"`
 }
 ```
 
@@ -1493,34 +1545,13 @@ SubtitleDownloadRequest encodes inputs for OpSubtitleDownload.
 
 ```go
 type SubtitleDownloadResponse struct {
-	ContentType string `json:"contentType,omitempty"`
-	Format      string `json:"format,omitempty"`
-	Language    string `json:"language,omitempty"`
-	Data        []byte `json:"data,omitempty"`
-	Body        string `json:"body,omitempty"`
+	Content       string `json:"content,omitempty"`
+	ContentBase64 string `json:"contentBase64,omitempty"`
+	Format        string `json:"format,omitempty"`
 }
 ```
 
-SubtitleDownloadResponse encodes outputs for OpSubtitleDownload. Guests may populate Data (raw bytes, base64-encoded in JSON) or Body (UTF-8 subtitle text such as SRT, WebVTT, or ASS) alongside ContentType.
-
-## type SubtitleResult
-
-```go
-type SubtitleResult struct {
-	FileID          string  `json:"fileID"`
-	Language        string  `json:"language"`
-	Format          string  `json:"format,omitempty"`
-	Name            string  `json:"name,omitempty"`
-	Uploader        string  `json:"uploader,omitempty"`
-	DownloadCount   int     `json:"downloadCount,omitempty"`
-	HashMatched     bool    `json:"hashMatched,omitempty"`
-	HearingImpaired bool    `json:"hearingImpaired,omitempty"`
-	Forced          bool    `json:"forced,omitempty"`
-	Score           float64 `json:"score,omitempty"`
-}
-```
-
-SubtitleResult describes one candidate subtitle file returned by OpSubtitleSearch.
+SubtitleDownloadResponse encodes outputs for OpSubtitleDownload. Either Content (UTF-8 text) or ContentBase64 (base64-encoded UTF-8 text) may be populated.
 
 ## type SubtitleSearchRequest
 
@@ -1530,7 +1561,7 @@ type SubtitleSearchRequest struct {
 	ByteSize  int64    `json:"byteSize,omitempty"`
 	Title     string   `json:"title,omitempty"`
 	Year      int      `json:"year,omitempty"`
-	Sequence  string   `json:"sequence,omitempty"`
+	Sequence  int      `json:"sequence,omitempty"`
 	Index     int      `json:"index,omitempty"`
 	Languages []string `json:"languages,omitempty"`
 }
@@ -1542,11 +1573,28 @@ SubtitleSearchRequest encodes inputs for OpSubtitleSearch.
 
 ```go
 type SubtitleSearchResponse struct {
-	Results []SubtitleResult `json:"results"`
+	Results []SubtitleSearchResult `json:"results"`
 }
 ```
 
 SubtitleSearchResponse encodes outputs for OpSubtitleSearch.
+
+## type SubtitleSearchResult
+
+```go
+type SubtitleSearchResult struct {
+	FileID    string  `json:"fileId"`
+	Language  string  `json:"language"`
+	Release   string  `json:"release,omitempty"`
+	Rating    float64 `json:"rating,omitempty"`
+	Downloads int     `json:"downloads,omitempty"`
+	HashMatch bool    `json:"hashMatch,omitempty"`
+	SDH       bool    `json:"sdh,omitempty"`
+	Forced    bool    `json:"forced,omitempty"`
+}
+```
+
+SubtitleSearchResult describes one candidate subtitle file returned by OpSubtitleSearch.
 
 ## type SurfaceActionRequest
 

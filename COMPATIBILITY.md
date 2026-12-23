@@ -68,6 +68,31 @@ checks continue to evaluate against `0.7.1`.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.8.0: WASM guest migration
+
+The Go API changes in `wasmguest` require a minor release. The wire protocol
+remains ABI v1. Rebuild guests against `v0.8.0` and check the
+[guest reference](docs/reference/wasmguest.md) for the complete field lists:
+
+- Return `Results` for batch parsing and `Scores` (`[]float64`) for batch scoring.
+- Use single-value HTTP `Headers`, text `Body` or encoded `BodyBase64`.
+  External ID lookups send `Queries`. Pass the interface and input to
+  `InvokeExtension`; it returns the nested output or an error.
+- Use `SubtitleSearchResult.Rating` and download `Content` or `ContentBase64`.
+  Replace `ScheduledTaskRequest` and `ScheduledTaskResponse` with
+  `RunScheduledTaskRequest` and `RunScheduledTaskResponse`. Read event details
+  from `EventRequest.Event` and `Payload`.
+- Use `MetadataCandidate.Score`, `ImageURL` and typed metadata fetch fields
+  (`[]CatalogMetadataField`) in place of confidence, artwork lists and field maps.
+
+Parsers can now supply `isbn` and `asin` in `ParsedMedia.ProviderIDs`.
+Scrapers can use those same lowercase keys in `LookupByIDTemplate`.
+
+Coordinate first-party updates with this release. A bundle capped at `0.7.1`
+does not admit `0.8.0`. Test each updated range and tagged module pin before
+recording new compatibility evidence. Existing matrix rows prove only the
+versions listed in those rows.
+
 ## v0.7.13: declarative file management and naming templates
 
 The `v0.7.13` patch (a module patch that leaves `const Version` at `0.7.1`,

@@ -29,7 +29,7 @@ type Handler struct {
 	HandleExtension      func(cfg map[string]string, req HandleExtensionRequest) (HandleExtensionResponse, error)
 	SubtitleSearch       func(cfg map[string]string, req SubtitleSearchRequest) (SubtitleSearchResponse, error)
 	SubtitleDownload     func(cfg map[string]string, req SubtitleDownloadRequest) (SubtitleDownloadResponse, error)
-	RunScheduledTask     func(cfg map[string]string, req ScheduledTaskRequest) (ScheduledTaskResponse, error)
+	RunScheduledTask     func(cfg map[string]string, req RunScheduledTaskRequest) (RunScheduledTaskResponse, error)
 	OnEvent              func(cfg map[string]string, req EventRequest) (EventResponse, error)
 	MetadataSearch       func(cfg map[string]string, req MetadataSearchRequest) (MetadataSearchResponse, error)
 	MetadataFetch        func(cfg map[string]string, req MetadataFetchRequest) (MetadataFetchResponse, error)
@@ -120,7 +120,7 @@ func Dispatch(raw []byte, h Handler) []byte {
 			}
 			items[i] = res
 		}
-		return encodeOKResponse(ParseFilenameBatchResponse{Items: items})
+		return encodeOKResponse(ParseFilenameBatchResponse{Results: items})
 
 	case OpScoreCandidate:
 		if h.ScoreCandidate == nil {
@@ -152,14 +152,14 @@ func Dispatch(raw []byte, h Handler) []byte {
 			if err != nil {
 				return encodeErrResponse(err.Error())
 			}
-			for _, item := range out.Items {
-				if math.IsNaN(item.Score) || math.IsInf(item.Score, 0) {
+			for _, score := range out.Scores {
+				if math.IsNaN(score) || math.IsInf(score, 0) {
 					return encodeErrResponse("score must be a finite number")
 				}
 			}
 			return encodeOKResponse(out)
 		}
-		items := make([]ScoreCandidateResponse, len(in.Items))
+		scores := make([]float64, len(in.Items))
 		for i, item := range in.Items {
 			res, err := h.ScoreCandidate(cfg, item)
 			if err != nil {
@@ -168,9 +168,9 @@ func Dispatch(raw []byte, h Handler) []byte {
 			if math.IsNaN(res.Score) || math.IsInf(res.Score, 0) {
 				return encodeErrResponse("score must be a finite number")
 			}
-			items[i] = res
+			scores[i] = res.Score
 		}
-		return encodeOKResponse(ScoreCandidateBatchResponse{Items: items})
+		return encodeOKResponse(ScoreCandidateBatchResponse{Scores: scores})
 
 	case OpRunAction:
 		if h.RunAction == nil {
@@ -255,8 +255,8 @@ func Dispatch(raw []byte, h Handler) []byte {
 			return encodeErrResponse(err.Error())
 		}
 		for _, item := range out.Results {
-			if math.IsNaN(item.Score) || math.IsInf(item.Score, 0) {
-				return encodeErrResponse("subtitle score must be a finite number")
+			if math.IsNaN(item.Rating) || math.IsInf(item.Rating, 0) {
+				return encodeErrResponse("subtitle rating must be a finite number")
 			}
 		}
 		return encodeOKResponse(out)
@@ -279,7 +279,7 @@ func Dispatch(raw []byte, h Handler) []byte {
 		if h.RunScheduledTask == nil {
 			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
 		}
-		var in ScheduledTaskRequest
+		var in RunScheduledTaskRequest
 		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
 			return encodeErrResponse(err.Error())
 		}
@@ -316,8 +316,8 @@ func Dispatch(raw []byte, h Handler) []byte {
 			return encodeErrResponse(err.Error())
 		}
 		for _, cand := range out.Candidates {
-			if math.IsNaN(cand.Confidence) || math.IsInf(cand.Confidence, 0) {
-				return encodeErrResponse("metadata candidate confidence must be a finite number")
+			if math.IsNaN(cand.Score) || math.IsInf(cand.Score, 0) {
+				return encodeErrResponse("metadata candidate score must be a finite number")
 			}
 		}
 		return encodeOKResponse(out)
@@ -460,6 +460,28 @@ func StateGet(key string) (*StateEntry, error) {
 	if len(trimmedData) == 0 || bytes.Equal(trimmedData, []byte("null")) {
 		return nil, nil
 	}
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(trimmedData, &rawMap); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode state.get response: %w", err)
+	}
+	if foundRaw, hasFound := rawMap["found"]; hasFound {
+		var found bool
+		if err := json.Unmarshal(foundRaw, &found); err != nil {
+			return nil, fmt.Errorf("wasmguest: decode state.get response: %w", err)
+		}
+		if !found {
+			return nil, nil
+		}
+		entryRaw, hasEntry := rawMap["entry"]
+		if !hasEntry || len(bytes.TrimSpace(entryRaw)) == 0 || bytes.Equal(bytes.TrimSpace(entryRaw), []byte("null")) {
+			return nil, nil
+		}
+		var entry StateEntry
+		if err := json.Unmarshal(entryRaw, &entry); err != nil {
+			return nil, fmt.Errorf("wasmguest: decode state.get response: %w", err)
+		}
+		return &entry, nil
+	}
 	var entry StateEntry
 	if err := json.Unmarshal(trimmedData, &entry); err != nil {
 		return nil, fmt.Errorf("wasmguest: decode state.get response: %w", err)
@@ -528,14 +550,14 @@ func StateList(prefix string, limit int) ([]StateEntry, error) {
 // LookupExternalIDs resolves external catalog identifiers against Core Libraries
 // visible under the plugin's grant and the acting profile's Reveal scope
 // ("catalog.lookup_external_ids").
-func LookupExternalIDs(profileID string, ids []ExternalIDQuery) (map[string]string, error) {
-	queryIDs := ids
+func LookupExternalIDs(profileID string, queries []ExternalIDQuery) (map[string]string, error) {
+	queryIDs := queries
 	if queryIDs == nil {
 		queryIDs = []ExternalIDQuery{}
 	}
 	data, err := callHostRaw(MethodLookupExternalIDs, ExternalIDLookupRequest{
 		ProfileID: strings.TrimSpace(profileID),
-		IDs:       queryIDs,
+		Queries:   queryIDs,
 	})
 	if err != nil {
 		return nil, err
@@ -543,6 +565,24 @@ func LookupExternalIDs(profileID string, ids []ExternalIDQuery) (map[string]stri
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return map[string]string{}, nil
+	}
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &rawMap); err != nil {
+		return nil, fmt.Errorf("wasmguest: decode catalog.lookup_external_ids response: %w", err)
+	}
+	if matchesRaw, hasMatches := rawMap["matches"]; hasMatches {
+		trimmedMatches := bytes.TrimSpace(matchesRaw)
+		if len(trimmedMatches) == 0 || bytes.Equal(trimmedMatches, []byte("null")) {
+			return map[string]string{}, nil
+		}
+		var matches map[string]string
+		if err := json.Unmarshal(trimmedMatches, &matches); err != nil {
+			return nil, fmt.Errorf("wasmguest: decode catalog.lookup_external_ids response: %w", err)
+		}
+		if matches == nil {
+			matches = map[string]string{}
+		}
+		return matches, nil
 	}
 	var matches map[string]string
 	if err := json.Unmarshal(trimmed, &matches); err != nil {
@@ -568,42 +608,69 @@ func ListExtensions(extensionPointID string) ([]ExtensionDescriptor, error) {
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return nil, nil
 	}
+	var list []ExtensionDescriptor
 	if trimmed[0] == '[' {
-		var list []ExtensionDescriptor
 		if err := json.Unmarshal(trimmed, &list); err != nil {
 			return nil, fmt.Errorf("wasmguest: decode extension.list response: %w", err)
 		}
-		return list, nil
+	} else {
+		var res ExtensionListResult
+		if err := json.Unmarshal(trimmed, &res); err != nil {
+			return nil, fmt.Errorf("wasmguest: decode extension.list response: %w", err)
+		}
+		list = res.Extensions
 	}
-	var res ExtensionListResult
-	if err := json.Unmarshal(trimmed, &res); err != nil {
-		return nil, fmt.Errorf("wasmguest: decode extension.list response: %w", err)
+	for i := range list {
+		if list[i].PluginID == "" && list[i].ChildPluginID != "" {
+			list[i].PluginID = list[i].ChildPluginID
+		}
 	}
-	return res.Extensions, nil
+	return list, nil
 }
 
 // InvokeExtension brokers a Core-mediated call into an active bound child
 // extension provider via "extension.invoke".
-func InvokeExtension(childPluginID, extensionPointID, operation string, payload json.RawMessage) (json.RawMessage, error) {
+func InvokeExtension(childPluginID, extensionPointID, iface string, input json.RawMessage) (json.RawMessage, error) {
 	childID := strings.TrimSpace(childPluginID)
 	pointID := strings.TrimSpace(extensionPointID)
 	if childID == "" || pointID == "" {
 		return nil, errors.New("wasmguest: extension.invoke childPluginID and extensionPointID are required")
 	}
-	if len(bytes.TrimSpace(payload)) > 0 && !json.Valid(payload) {
-		return nil, errors.New("wasmguest: extension.invoke payload must be valid JSON")
+	if len(bytes.TrimSpace(input)) > 0 && !json.Valid(input) {
+		return nil, errors.New("wasmguest: extension.invoke input must be valid JSON")
 	}
 	data, err := callHostRaw(MethodExtensionInvoke, ExtensionInvokeRequest{
 		ChildPluginID:    childID,
 		ExtensionPointID: pointID,
-		Operation:        strings.TrimSpace(operation),
-		Payload:          payload,
+		Interface:        strings.TrimSpace(iface),
+		Input:            input,
 	})
 	if err != nil {
 		return nil, err
 	}
-	if len(data) == 0 {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return nil, nil
+	}
+	var rawMap map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &rawMap); err == nil {
+		if _, hasOK := rawMap["ok"]; hasOK {
+			var resp ExtensionInvokeResponse
+			if err := json.Unmarshal(trimmed, &resp); err != nil {
+				return nil, fmt.Errorf("wasmguest: decode extension.invoke response: %w", err)
+			}
+			if !resp.OK {
+				msg := strings.TrimSpace(resp.Error)
+				if msg == "" {
+					msg = "extension invocation failed"
+				}
+				return nil, fmt.Errorf("wasmguest: extension.invoke: %s", msg)
+			}
+			if len(bytes.TrimSpace(resp.Output)) == 0 {
+				return nil, nil
+			}
+			return append(json.RawMessage(nil), resp.Output...), nil
+		}
 	}
 	return append(json.RawMessage(nil), data...), nil
 }
@@ -627,6 +694,7 @@ func CatalogSearch(query, libraryID, profileID string, limit int) ([]CatalogMedi
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return nil, nil
 	}
+	var items []CatalogMediaSummary
 	if trimmed[0] == '{' {
 		var wrapped struct {
 			Items   []CatalogMediaSummary `json:"items"`
@@ -636,13 +704,19 @@ func CatalogSearch(query, libraryID, profileID string, limit int) ([]CatalogMedi
 			return nil, fmt.Errorf("wasmguest: decode catalog.search response: %w", err)
 		}
 		if wrapped.Items != nil {
-			return wrapped.Items, nil
+			items = wrapped.Items
+		} else {
+			items = wrapped.Results
 		}
-		return wrapped.Results, nil
+	} else {
+		if err := json.Unmarshal(trimmed, &items); err != nil {
+			return nil, fmt.Errorf("wasmguest: decode catalog.search response: %w", err)
+		}
 	}
-	var items []CatalogMediaSummary
-	if err := json.Unmarshal(trimmed, &items); err != nil {
-		return nil, fmt.Errorf("wasmguest: decode catalog.search response: %w", err)
+	for i := range items {
+		if items[i].MediaID == "" && items[i].ID != "" {
+			items[i].MediaID = items[i].ID
+		}
 	}
 	return items, nil
 }
@@ -688,6 +762,9 @@ func CatalogGetMedia(mediaID, profileID string) (*CatalogMediaDetail, error) {
 	var detail CatalogMediaDetail
 	if err := json.Unmarshal(trimmed, &detail); err != nil {
 		return nil, fmt.Errorf("wasmguest: decode catalog.get_media response: %w", err)
+	}
+	if detail.MediaID == "" && detail.ID != "" {
+		detail.MediaID = detail.ID
 	}
 	return &detail, nil
 }
@@ -748,6 +825,9 @@ func CatalogCreateCollection(libraryID, name, description string) (string, error
 	if colID == "" {
 		colID = strings.TrimSpace(resp.ID)
 	}
+	if colID == "" && resp.Collection != nil {
+		colID = strings.TrimSpace(resp.Collection.ID)
+	}
 	if colID == "" {
 		return "", errors.New("wasmguest: catalog.create_collection response missing collectionID")
 	}
@@ -804,7 +884,7 @@ func CatalogSetArtwork(mediaID, slot string, image []byte) error {
 }
 
 // CatalogWriteMarkers persists plugin-detected timeline point or range markers
-// on a visible Media item ("catalog.write_markers", requires write-metadata).
+// on a visible Media item ("catalog.write_markers", requires write-markers).
 // Manual user markers always win in Core and are never overwritten.
 func CatalogWriteMarkers(mediaID, method string, markers []MarkerWrite) error {
 	id := strings.TrimSpace(mediaID)

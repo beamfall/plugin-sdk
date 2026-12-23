@@ -76,8 +76,8 @@ A Tier 2 addon adds a compiled `plugin.wasm` binary inside the `.bfp` archive:
   "formatVersion": 1,
   "pluginID": "example-companion",
   "version": "1.0.0",
-  "sdkFloor": "0.7.0",
-  "sdkCeiling": "0.7.1",
+  "sdkFloor": "0.8.0",
+  "sdkCeiling": "0.8.0",
   "runtime": "wasm-wasi-v1",
   "wasmEntry": "plugin.wasm",
   "wasmSHA256": "<lowercase-64-hex-sha256>",
@@ -141,17 +141,17 @@ Supported ABI v1 operations:
 | Operation | Purpose | Request / Response |
 | --- | --- | --- |
 | `parse_filename` | Parse one file path and probe | `ParseFilenameRequest` / `ParseFilenameResponse` |
-| `parse_filename_batch` | Parse a slice of files in one WASI call | `ParseFilenameBatchRequest` (`items`) / `ParseFilenameBatchResponse` (`items`) |
+| `parse_filename_batch` | Parse a slice of files in one WASI call | `ParseFilenameBatchRequest` (`items`) / `ParseFilenameBatchResponse` (`results`) |
 | `score_candidate` | Score one scraper candidate in `[0, 1]` | `ScoreCandidateRequest` / `ScoreCandidateResponse` |
-| `score_candidate_batch` | Score a batch of candidates in one WASI call | `ScoreCandidateBatchRequest` (`items`) / `ScoreCandidateBatchResponse` (`items`) |
+| `score_candidate_batch` | Score a batch of candidates in one WASI call | `ScoreCandidateBatchRequest` (`items`) / `ScoreCandidateBatchResponse` (`scores`) |
 | `run_action` | Execute an operator-triggered action | `RunActionRequest` / `RunActionResponse` |
 | `format_webhook` | Render webhook headers/body (Core owns URL & delivery) | `FormatWebhookRequest` / `FormatWebhookResponse` |
 | `surface_query` | Populate a Store-safe interactive Viewer surface (`search`, `workflow`, or contextual `entity-detail`) | `SurfaceQueryRequest` / `SurfaceQueryResponse` |
 | `surface_action` | Handle a Viewer surface action/toggle | `SurfaceActionRequest` / `SurfaceActionResponse` |
 | `handle_extension` | Handle a Core-brokered parent extension call | `HandleExtensionRequest` / `HandleExtensionResponse` |
 | `subtitle_search` | Search external subtitle providers by hash, title, or ordinals | `SubtitleSearchRequest` / `SubtitleSearchResponse` |
-| `subtitle_download` | Fetch subtitle file bytes or UTF-8 caption text by provider `fileID` | `SubtitleDownloadRequest` / `SubtitleDownloadResponse` |
-| `run_scheduled_task` | Execute a host-scheduled or manually triggered background task | `ScheduledTaskRequest` / `ScheduledTaskResponse` |
+| `subtitle_download` | Fetch UTF-8 caption text or its base64 encoding by provider `fileId` | `SubtitleDownloadRequest` / `SubtitleDownloadResponse` |
+| `run_scheduled_task` | Execute a host-scheduled or manually triggered background task | `RunScheduledTaskRequest` / `RunScheduledTaskResponse` |
 | `on_event` | React to filtered server lifecycle and playback events | `EventRequest` / `EventResponse` |
 | `metadata_search` | Search custom metadata/artwork providers for candidates | `MetadataSearchRequest` / `MetadataSearchResponse` |
 | `metadata_fetch` | Fetch full metadata fields, external IDs, and artwork URLs for a selected candidate | `MetadataFetchRequest` / `MetadataFetchResponse` |
@@ -197,7 +197,7 @@ Host RPC methods available via `beamfall_host`:
 | `catalog.create_collection` | `write-collections` (high-risk audited) | Create a collection in an approved Library and return its `collectionID` |
 | `catalog.add_collection_media` | `write-collections` (high-risk audited) | Append visible Media items to a collection in the same Library |
 | `catalog.set_artwork` | `write-artwork` (high-risk audited) | Import artwork bytes into a named slot; never overwrites locked artwork |
-| `catalog.write_markers` | `write-metadata` (high-risk audited) | Write detected timeline markers (`MarkerWrite`); manual user markers always win |
+| `catalog.write_markers` | `write-markers` (high-risk audited) | Write detected timeline markers (`MarkerWrite`); manual user markers always win |
 | `playback.read_state` | `read-playback-state` (high-risk audited) | Read one approved Profile's playback progress and watched state (`PlaybackState`) |
 | `playback.set_watched` | `write-watch-state` (high-risk audited) | Mark one visible Media item watched or unwatched for one approved Profile |
 | `extension.list` | Extension broker | Discover active child extensions bound to an `extensionPointID` |
@@ -290,7 +290,7 @@ declare `ExtensionPoints`). At runtime, Core mediates discovery and execution:
 1. Parent calls `extension.list` (optionally filtered by `extensionPointID`) to
    receive active `ExtensionDescriptor` entries (`ExtensionListResult`).
 2. Parent calls `extension.invoke` (`ExtensionInvokeRequest` naming
-   `childPluginID`, `extensionPointID`, `operation`, and bounded `payload`).
+   `childPluginID`, `extensionPointID`, `interface`, and bounded `input`).
 3. Core checks depth-1/cycle rules, payload caps (`<= 256 KiB`), slot timeouts,
    concurrency semaphores, and attenuated 5-way permissions (parent ∩ child ∩
    slot ceiling ∩ requested ∩ approved), writes an audit record, and dispatches
@@ -339,7 +339,7 @@ func main() {
 			httpResp, err := wasmguest.HTTPRequestCall(wasmguest.HTTPRequest{
 				Method:        "GET",
 				URL:           "https://api.example.test/v1/search?q=" + req.Query,
-				Headers:       map[string][]string{"Accept": {"application/json"}},
+				Headers:       map[string]string{"Accept": "application/json"},
 				SecretHeaders: map[string]string{"X-Api-Key": "api-key"},
 			})
 			if err != nil {
@@ -352,7 +352,7 @@ func main() {
 					Year  int    `json:"year"`
 				} `json:"results"`
 			}
-			if err := json.Unmarshal(httpResp.Body, &remote); err != nil {
+			if err := json.Unmarshal([]byte(httpResp.Body), &remote); err != nil {
 				return wasmguest.SurfaceQueryResponse{}, err
 			}
 
@@ -768,7 +768,7 @@ wasmguest.Handler{
 			return wasmguest.SubtitleSearchResponse{}, err
 		}
 		var out wasmguest.SubtitleSearchResponse
-		if err := json.Unmarshal(httpResp.Body, &out); err != nil {
+		if err := json.Unmarshal([]byte(httpResp.Body), &out); err != nil {
 			return wasmguest.SubtitleSearchResponse{}, err
 		}
 		return out, nil
@@ -783,9 +783,9 @@ wasmguest.Handler{
 			return wasmguest.SubtitleDownloadResponse{}, err
 		}
 		return wasmguest.SubtitleDownloadResponse{
-			ContentType: "text/vtt",
-			Format:      "vtt",
-			Data:        httpResp.Body,
+			Format:        "vtt",
+			Content:       httpResp.Body,
+			ContentBase64: httpResp.BodyBase64,
 		}, nil
 	},
 }
@@ -799,30 +799,33 @@ by implementing `RunScheduledTask` and calling `CatalogSearch`,
 
 ```go
 wasmguest.Handler{
-	RunScheduledTask: func(cfg map[string]string, req wasmguest.ScheduledTaskRequest) (wasmguest.ScheduledTaskResponse, error) {
+	RunScheduledTask: func(cfg map[string]string, req wasmguest.RunScheduledTaskRequest) (wasmguest.RunScheduledTaskResponse, error) {
 		items, err := wasmguest.CatalogSearch(cfg["query"], cfg["library_id"], "", 100)
 		if err != nil {
-			return wasmguest.ScheduledTaskResponse{}, err
+			return wasmguest.RunScheduledTaskResponse{}, err
 		}
 		if len(items) == 0 {
-			return wasmguest.ScheduledTaskResponse{Summary: "no matching media"}, nil
+			return wasmguest.RunScheduledTaskResponse{OK: true, Summary: "no matching media"}, nil
 		}
 		colID, err := wasmguest.CatalogCreateCollection(cfg["library_id"], cfg["collection_name"], "Curated automatically")
 		if err != nil {
-			return wasmguest.ScheduledTaskResponse{}, err
+			return wasmguest.RunScheduledTaskResponse{}, err
 		}
 		ids := make([]string, 0, len(items))
 		for _, item := range items {
 			ids = append(ids, item.MediaID)
 		}
 		if err := wasmguest.CatalogAddCollectionMedia(colID, ids); err != nil {
-			return wasmguest.ScheduledTaskResponse{}, err
+			return wasmguest.RunScheduledTaskResponse{}, err
 		}
-		_ = wasmguest.StatePut("last-run:"+req.TaskID, json.RawMessage(`{"collectionID":"`+colID+`"}`))
-		return wasmguest.ScheduledTaskResponse{
+		record, _ := json.Marshal(map[string]string{"collectionID": colID})
+		if err := wasmguest.StatePut("last-run:"+req.ScheduleID, record); err != nil {
+			return wasmguest.RunScheduledTaskResponse{}, err
+		}
+		return wasmguest.RunScheduledTaskResponse{
+			OK:             true,
 			Summary:        "updated collection " + colID,
 			ItemsProcessed: len(ids),
-			Outputs:        map[string]any{"collectionID": colID},
 		}, nil
 	},
 }
@@ -832,15 +835,15 @@ wasmguest.Handler{
 
 Port `IEventConsumer` / `ISessionManager` scrobblers and notification hooks by
 implementing `OnEvent`. Core delivers filtered lifecycle and playback events
-(`media.added`, `playback.started`, `playback.progress`, `playback.stopped`,
-`media.watched`) with verified IDs, while `PlaybackReadState` and
+(`media.added`, `playback.started`, `playback.stopped`,
+`playback.watched`) with verified IDs, while `PlaybackReadState` and
 `PlaybackSetWatched` enable two-way watch-state sync for an approved Profile:
 
 ```go
 wasmguest.Handler{
 	OnEvent: func(_ map[string]string, req wasmguest.EventRequest) (wasmguest.EventResponse, error) {
-		if req.EventKind != "media.watched" && req.EventKind != "playback.stopped" {
-			return wasmguest.EventResponse{Handled: false}, nil
+		if req.Event != "playback.watched" && req.Event != "playback.stopped" {
+			return wasmguest.EventResponse{OK: true, Handled: false}, nil
 		}
 		state, err := wasmguest.PlaybackReadState(req.ProfileID, req.MediaID)
 		if err != nil {
@@ -848,24 +851,22 @@ wasmguest.Handler{
 		}
 		if state != nil && state.Watched {
 			body, _ := json.Marshal(map[string]any{
-				"title":       req.Title,
-				"year":        req.Year,
-				"externalIDs": req.ExternalIDs,
+				"mediaID":     req.MediaID,
 				"occurredAt":  req.OccurredAt,
 			})
 			_, err = wasmguest.HTTPRequestCall(wasmguest.HTTPRequest{
 				Method:        "POST",
 				URL:           "https://scrobble.example.test/v1/history",
-				Headers:       map[string][]string{"Content-Type": {"application/json"}},
+				Headers:       map[string]string{"Content-Type": "application/json"},
 				SecretHeaders: map[string]string{"Authorization": "scrobble-bearer"},
-				Body:          body,
+				Body:          string(body),
 			})
 			if err != nil {
 				return wasmguest.EventResponse{}, err
 			}
-			return wasmguest.EventResponse{Handled: true, Summary: "scrobbled " + req.Title}, nil
+			return wasmguest.EventResponse{OK: true, Handled: true, Summary: "scrobbled " + req.MediaID}, nil
 		}
-		return wasmguest.EventResponse{Handled: true, Summary: "skipped unwatched"}, nil
+		return wasmguest.EventResponse{OK: true, Handled: true, Summary: "skipped unwatched"}, nil
 	},
 }
 ```
@@ -891,7 +892,7 @@ wasmguest.Handler{
 			return wasmguest.MetadataSearchResponse{}, err
 		}
 		var out wasmguest.MetadataSearchResponse
-		if err := json.Unmarshal(resp.Body, &out); err != nil {
+		if err := json.Unmarshal([]byte(resp.Body), &out); err != nil {
 			return wasmguest.MetadataSearchResponse{}, err
 		}
 		return out, nil
@@ -906,7 +907,7 @@ wasmguest.Handler{
 			return wasmguest.MetadataFetchResponse{}, err
 		}
 		var out wasmguest.MetadataFetchResponse
-		if err := json.Unmarshal(resp.Body, &out); err != nil {
+		if err := json.Unmarshal([]byte(resp.Body), &out); err != nil {
 			return wasmguest.MetadataFetchResponse{}, err
 		}
 		return out, nil

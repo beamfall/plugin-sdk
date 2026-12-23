@@ -349,7 +349,7 @@ const SetupFieldUnknown = "unknown"
 SetupFieldUnknown is the refusal field name for a submitted value whose name the spec does not declare. The submitted name is never echoed, since it may be a misplaced secret; Index is the value's position in LibrarySetupInput.Values.
 
 ```go
-const Version = "0.7.1"
+const Version = "0.8.0"
 ```
 
 Version is the exact SDK semver identity embedded by a Core build.
@@ -3472,7 +3472,7 @@ type ParsedMedia struct {
 	// ProviderIDs carries external identification IDs the parser found in
 	// file-local evidence — a `{tmdb-123}` folder tag, an NFO `<uniqueid>`, a
 	// sidecar — keyed by provider name from the closed ProviderIDVocabulary:
-	// "tmdb", "imdb", "tvdb", "anidb", and "musicbrainz-<entity>" (any
+	// "tmdb", "imdb", "tvdb", "anidb", "isbn", "asin", and "musicbrainz-<entity>" (any
 	// lowercase entity suffix, e.g. "musicbrainz-release"). Values are the
 	// provider's own ID text, verbatim. Nil means no hint was carried (the
 	// legacy shape). Core treats a carried ID as an identification Parse Hint:

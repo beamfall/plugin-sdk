@@ -1,6 +1,7 @@
 package sdk
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -146,17 +147,18 @@ func TestValidateNamedParseHints(t *testing.T) {
 }
 
 func TestProviderIDVocabulary(t *testing.T) {
-	for _, key := range []string{"tmdb", "imdb", "tvdb", "anidb", "musicbrainz-release", "musicbrainz-artist"} {
+	for _, key := range []string{"tmdb", "imdb", "tvdb", "anidb", "isbn", "asin", "musicbrainz-release", "musicbrainz-artist"} {
 		if !ValidProviderIDKey(key) {
 			t.Errorf("ValidProviderIDKey(%q) = false, want true", key)
 		}
 	}
-	for _, key := range []string{"", "TMDB", "musicbrainz", "musicbrainz-", "musicbrainz-<entity>", "musicbrainz-Release", "tmdb-id"} {
+	for _, key := range []string{"", "TMDB", "ISBN", "ASIN", "musicbrainz", "musicbrainz-", "musicbrainz-<entity>", "musicbrainz-Release", "tmdb-id"} {
 		if ValidProviderIDKey(key) {
 			t.Errorf("ValidProviderIDKey(%q) = true, want false", key)
 		}
 	}
-	if got := ProviderIDVocabulary(); len(got) != 5 || got[4] != "musicbrainz-<entity>" {
+	want := []string{"tmdb", "imdb", "tvdb", "anidb", "isbn", "asin", "musicbrainz-<entity>"}
+	if got := ProviderIDVocabulary(); !slices.Equal(got, want) {
 		t.Errorf("ProviderIDVocabulary() = %v", got)
 	}
 }
@@ -175,7 +177,7 @@ func TestParseHintSources(t *testing.T) {
 }
 
 func TestValidateParseHints(t *testing.T) {
-	ok := ParsedMedia{Title: "a", ProviderIDs: map[string]string{"tmdb": "123", "musicbrainz-release": "r1"}, HintSource: ParseHintSourceNFO}
+	ok := ParsedMedia{Title: "a", ProviderIDs: map[string]string{"tmdb": "123", "musicbrainz-release": "r1", "isbn": "9780134190440", "asin": "B00TEST123"}, HintSource: ParseHintSourceNFO}
 	if err := ValidateParseHints(ok); err != nil {
 		t.Fatalf("valid hint rejected: %v", err)
 	}
