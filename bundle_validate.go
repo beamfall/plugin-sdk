@@ -1033,6 +1033,9 @@ func ValidateBundle(bundle Bundle) error {
 	if err := validateCalendarSpec(bundle.ID, bundle.Calendar); err != nil {
 		return err
 	}
+	if err := validateFileManagementSpec(bundle); err != nil {
+		return err
+	}
 	return validateLabelMaps(bundle)
 }
 

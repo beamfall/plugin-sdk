@@ -53,6 +53,17 @@ the next unused semver before it is tagged.
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
 
+## v0.8.0: declarative file management and naming templates
+
+The `v0.8.0` minor release (`const Version = "0.8.0"`) adds
+`Bundle.FileManagement` (`FileManagementSpec`, `NamingPresetSpec`,
+`CompanionSidecarSpec`, `TagWritebackSpec`, `TagFieldMappingSpec`,
+`DiskHygieneSpec`), the `filetemplate` AST parser, renderer, and cross-platform
+SMB/Windows/NFC sanitizer package, `ValidateBundle` checks for all closed
+vocabularies and template/field-mapping token bindings, and
+`sdktest.RunFileManagementConformance`. It is additive: a bundle that leaves
+`FileManagement` nil serializes and validates unchanged.
+
 ## v0.7.10: scraper notice, file-keyed favourites, candidate origin and seasons
 
 The `v0.7.10` patch (CORE-4053, CORE-2895, CORE-1447, CORE-1314) is a module

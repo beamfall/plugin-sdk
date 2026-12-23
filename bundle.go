@@ -6,7 +6,7 @@ import "github.com/beamfall/plugin-sdk/scrobble"
 type ID string
 
 // Version is the exact SDK semver identity embedded by a Core build.
-const Version = "0.7.1"
+const Version = "0.8.0"
 
 var storeSensitivities = []string{"adult", "acquisition-adjacent"}
 
@@ -270,6 +270,10 @@ type Bundle struct {
 	// the Preview clips option and hover-preview clip generation; false by
 	// default so audio/image/karaoke plugins omit it.
 	SupportsPreviewClips bool `json:"supportsPreviewClips,omitempty"`
+	// FileManagement declares how Libraries bound to this plugin organize,
+	// name, sidecar-match, tag-writeback, and hygiene-check files on disk.
+	// Nil means the plugin declares no file-management specification.
+	FileManagement *FileManagementSpec `json:"fileManagement,omitempty"`
 }
 
 // PartyTerms names the parts of core's generic party session (ADR-0237) for
