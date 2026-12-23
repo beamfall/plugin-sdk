@@ -15,22 +15,22 @@ const (
 	ABIVersion = 1
 
 	// Operation names dispatched inside ABIRequest.Operation.
-	OpParseFilename       = "parse_filename"
-	OpParseFilenameBatch  = "parse_filename_batch"
-	OpScoreCandidate      = "score_candidate"
-	OpScoreCandidateBatch = "score_candidate_batch"
-	OpRunAction           = "run_action"
-	OpFormatWebhook       = "format_webhook"
-	OpSurfaceQuery        = "surface_query"
-	OpSurfaceAction       = "surface_action"
-	OpHandleExtension     = "handle_extension"
-	OpSubtitleSearch      = "subtitle_search"
-	OpSubtitleDownload    = "subtitle_download"
-	OpRunScheduledTask    = "run_scheduled_task"
-	OpOnEvent             = "on_event"
-	OpMetadataSearch      = "metadata_search"
-	OpMetadataFetch       = "metadata_fetch"
-	OpWriteSidecar        = "write_sidecar"
+	OpParseFilename        = "parse_filename"
+	OpParseFilenameBatch   = "parse_filename_batch"
+	OpScoreCandidate       = "score_candidate"
+	OpScoreCandidateBatch  = "score_candidate_batch"
+	OpRunAction            = "run_action"
+	OpFormatWebhook        = "format_webhook"
+	OpSurfaceQuery         = "surface_query"
+	OpSurfaceAction        = "surface_action"
+	OpHandleExtension      = "handle_extension"
+	OpSubtitleSearch       = "subtitle_search"
+	OpSubtitleDownload     = "subtitle_download"
+	OpRunScheduledTask     = "run_scheduled_task"
+	OpOnEvent              = "on_event"
+	OpMetadataSearch       = "metadata_search"
+	OpMetadataFetch        = "metadata_fetch"
+	OpWriteSidecar         = "write_sidecar"
 	OpValidateLibrarySetup = "validate_library_setup"
 	OpApplyLibrarySetup    = "apply_library_setup"
 	OpLiveLineup           = "live_lineup"
@@ -949,6 +949,7 @@ type ImportItemsRequest struct {
 // ImportedItem encodes one behavioral-state record emitted by OpImportItems.
 type ImportedItem struct {
 	Category        string            `json:"category"`
+	Path            string            `json:"path,omitempty"`
 	ExternalIDs     map[string]string `json:"externalIDs,omitempty"`
 	Title           string            `json:"title,omitempty"`
 	Year            int               `json:"year,omitempty"`
@@ -960,6 +961,8 @@ type ImportedItem struct {
 	CollectionName  string            `json:"collectionName,omitempty"`
 	CollectionOrder int               `json:"collectionOrder,omitempty"`
 	SubscriptionURL string            `json:"subscriptionURL,omitempty"`
+	FeedURL         string            `json:"feedURL,omitempty"`
+	GUID            string            `json:"guid,omitempty"`
 	Played          *bool             `json:"played,omitempty"`
 }
 

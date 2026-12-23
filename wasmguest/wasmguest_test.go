@@ -1262,6 +1262,7 @@ func TestDispatchScrobbleAndImportOps(t *testing.T) {
 					Items: []ImportedItem{
 						{
 							Category:    "watch-state",
+							Path:        "/media/movies/The Matrix (1999).mkv",
 							ExternalIDs: map[string]string{"imdb": "tt0133093"},
 							Title:       "The Matrix",
 							Year:        1999,
@@ -1269,6 +1270,12 @@ func TestDispatchScrobbleAndImportOps(t *testing.T) {
 							Watched:     &watched,
 							WatchedAt:   &watchedAt,
 							Rating:      &rating,
+						},
+						{
+							Category: "item-state",
+							FeedURL:  "https://example.com/feed.xml",
+							GUID:     "ep-42",
+							Played:   &watched,
 						},
 					},
 					NextCursor: "page-2",
@@ -1283,7 +1290,13 @@ func TestDispatchScrobbleAndImportOps(t *testing.T) {
 		if err := json.Unmarshal(resp.Data, &out); err != nil {
 			t.Fatalf("unmarshal: %v", err)
 		}
-		if len(out.Items) != 1 || out.Items[0].Category != "watch-state" || out.NextCursor != "page-2" {
+		if len(out.Items) != 2 ||
+			out.Items[0].Category != "watch-state" ||
+			out.Items[0].Path != "/media/movies/The Matrix (1999).mkv" ||
+			out.Items[1].Category != "item-state" ||
+			out.Items[1].FeedURL != "https://example.com/feed.xml" ||
+			out.Items[1].GUID != "ep-42" ||
+			out.NextCursor != "page-2" {
 			t.Fatalf("unexpected response: %+v", out)
 		}
 

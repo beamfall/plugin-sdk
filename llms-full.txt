@@ -42,7 +42,7 @@ no telemetry.
 | [`catalogindex`](docs/reference/catalogindex.md) | Offline Ed25519 verification and local filtering of the signed plugin catalog index. No network I/O. |
 | [`compatibility`](docs/reference/compatibility.md) | The recorded compatibility matrix: which exact first-party plugin artifact passed conformance against which SDK version, and `Verify` to check a bundle against it. |
 | [`updateplan`](docs/reference/updateplan.md) | Pure offline resolution of already-authenticated, digest-bound plugin releases into a deterministic dependency plan, including typed child-extension authority checks. No network I/O or activation. |
-| [`wasmguest`](docs/reference/wasmguest.md) | Pure-stdlib portable WASM Guest SDK for `wasm-wasi-v1` addons: ABI v1 request/response dispatch (`parse_filename`, `score_candidate`, batch scan ops, `run_action`, `format_webhook`, `surface_query`/`action` with contextual `entity-detail` IDs, `handle_extension`, `subtitle_search`/`download`, `run_scheduled_task`, `on_event`, `metadata_search`/`fetch`), typed `beamfall_host` RPC helpers (`log`, `http.request` with zero-exposure secret injection, KV `state.*`, `catalog.*` reads/writes/collections/artwork/markers, `playback.*` read/watched, `extension.*`), and `SetTestHostCall` for native unit testing. |
+| [`wasmguest`](docs/reference/wasmguest.md) | Pure-stdlib portable WASM Guest SDK for `wasm-wasi-v1` addons: ABI v1 request/response dispatch (`parse_filename`, `score_candidate`, batch scan ops, `run_action`, `format_webhook`, `surface_query`/`action` with contextual `entity-detail` IDs, `handle_extension`, `subtitle_search`/`download`, `run_scheduled_task`, `on_event`, `metadata_search`/`fetch`, `write_sidecar`), typed `beamfall_host` RPC helpers (`log`, `http.request` with zero-exposure secret injection, KV `state.*`, `catalog.*` reads/writes/collections/artwork/markers, `playback.*` read/watched, `extension.*`), and `SetTestHostCall` for native unit testing. |
 
 Use `$` for a bare JSON array in a scraper's `CandidatesPath` or child listing
 `ItemsPath`. A terminal predicate such as `data.rows[?kind.type=primary]` keeps
@@ -140,9 +140,23 @@ library needs them. The [plugin authoring guide](docs/plugin-authoring.md) walks
         (Go standard library + golang.org/x/text only)
 ```
 
-Core and every plugin import the SDK; neither imports the other. A plugin is compiled into Core,
-not loaded at runtime. Core reads the plugin's `Bundle`, calls its seams, and maps the SDK's types
-to its own storage on its side of the boundary.
+Core and compiled-in plugins both import the SDK without importing each other. Beamfall supports
+four progressive execution tiers, all sharing the same `Bundle` contract:
+
+1. **Declarative `.bfp` bundle** (`runtime: "declarative"`): a `.bfp` ZIP (`manifest.json` +
+   `bundle.json`) with zero code execution for custom media schemas, layouts, declarative
+   surfaces, and declarative scrapers.
+2. **Portable WASM `.bfp` addon** (`runtime: "wasm-wasi-v1"`, `abiVersion: 1`): a `.bfp` ZIP
+   containing `plugin.wasm` running in an in-process `wazero` WASI sandbox over the
+   [`wasmguest`](docs/reference/wasmguest.md) ABI and `beamfall_host` RPC bridge.
+3. **OS-sandboxed integration worker** (UDS protocol v2): a dedicated OS-confined native process
+   for long-lived background daemons, local media/inference tools, and high-throughput bridges.
+4. **Compiled-in first-party domain plugin**: a Go module (`github.com/beamfall/plugin-*`)
+   compiled directly into Core and verified at build/test time via `sdktest`.
+
+Across all four tiers, Core reads the plugin's `Bundle`, invokes its declared runtime seams, and
+maps the SDK's types to its own storage on its side of the boundary. See the
+[plugin authoring guide](docs/plugin-authoring.md#choosing-a-plugin-tier) for details.
 
 The plugin catalog currently admits first-party plugins only. Each catalog index entry carries
 signed licence, notice, source, provenance and rights-attestation metadata. These are verified
@@ -1753,9 +1767,20 @@ against `v0.4.7` (CORE-2820); coordinated consumers of the live-source seam pin
 the immutable `v0.5.0` artifact.
 
 `const Version` in `bundle.go` is the source of truth for the SDK artifact's
-exact identity. Released source MUST match the release tag it ships under, and
-a release tag is never moved or recreated. Each new release sets `Version` to
-the next unused semver before it is tagged.
+runtime compatibility identity. For minor releases and matrix-bumping patch
+releases (such as `v0.5.1` and `v0.7.1`), released source MUST match the release
+tag it ships under, and a release tag is never moved or recreated; each such
+release sets `Version` to the next unused semver before it is tagged.
+
+**Additive module patches (`v0.7.2`–`v0.7.13`):** Because `compatibility/matrix.json`
+and `sdktest.RunBundleConformance` evaluate every plugin's `SDKFloor`/`SDKCeiling`
+against `bundle.go` `const Version`, bumping `const Version` on strictly additive
+patches would force every first-party plugin to raise its `SDKCeiling` and
+re-record its matrix row even when its bundle behavior is unchanged. Releases
+`v0.7.2` through `v0.7.13` therefore ship as tagged Go module patches while
+intentionally leaving `const Version = "0.7.1"` frozen. Consumers adopt those
+additive APIs by pinning the module tag in `go.mod`, while `Bundle` compatibility
+checks continue to evaluate against `0.7.1`.
 
 ## Versioning policy
 
@@ -1778,15 +1803,31 @@ the next unused semver before it is tagged.
   never sibling names or exact unbounded counts. Its zero value is absent/
   unknown; unknown or future values must preserve the legacy `Parse` result.
 - Any change that adds exported contract surface, such as that optional seam,
-  ships in a coordinated release. Every release keeps a distinct exact
-  identity: `bundle.go` `Version` must match the next unused release tag
-  exactly before publication. Core
+  ships in a coordinated release. Minor releases and matrix-bumping patch
+  releases set `bundle.go` `Version` to match the next unused release tag
+  exactly before publication. Strictly additive module patches on the current
+  `major.minor` line (such as `v0.7.2`–`v0.7.13`) may leave `bundle.go`
+  `const Version` frozen on the line's base version provided their `## vX.Y.Z`
+  section in `CHANGELOG.md` includes the `"Module patch"` marker that
+  `releaseTagMatches` requires. Core
   and first-party plugins may adopt a release only by pinning that module
   version and passing their conformance gates; floating HEAD and committed
   local `replace` pins do not count as release adoption.
 - `CompatibleWithSDK` compares versions per SemVer §11 precedence: a pre-release
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
+
+## v0.7.13: declarative file management and naming templates
+
+The `v0.7.13` patch (a module patch that leaves `const Version` at `0.7.1`,
+as `v0.7.8`–`v0.7.12` did) adds `Bundle.FileManagement` (`FileManagementSpec`,
+`NamingPresetSpec`, `CompanionSidecarSpec`, `TagWritebackSpec`,
+`TagFieldMappingSpec`, `DiskHygieneSpec`), the `filetemplate` AST parser,
+renderer, and cross-platform SMB/Windows/NFC sanitizer package,
+`ValidateBundle` checks for all closed vocabularies and template/field-mapping
+token bindings, and `sdktest.RunFileManagementConformance`. It is additive: a
+bundle that leaves `FileManagement` nil serializes and validates unchanged, so
+no plugin ceiling moves.
 
 ## v0.7.10: scraper notice, file-keyed favourites, candidate origin and seasons
 
@@ -2061,9 +2102,13 @@ step, and the compatibility matrix is re-recorded from those releases.
 
 ## Compatibility check
 
-Before checking an SDK release candidate, set `bundle.go` to the next unused
-release semver, then run the gate in candidate mode with the matching tag (for
-example, for a `0.3.3` release):
+Before checking an SDK release candidate, either set `bundle.go` `Version` to
+the next unused release semver (for minor releases and matrix-bumping patch
+releases) or, for an additive module patch on the current `major.minor` line,
+keep `bundle.go` `const Version` at the line's base version and add a
+`## vX.Y.Z` section to `CHANGELOG.md` containing `"Module patch"`. Then run the
+gate in candidate mode with the matching tag (for example, for a `0.3.3`
+release):
 
 ```sh
 git fetch --tags origin
@@ -2073,11 +2118,12 @@ test -z "$(git ls-remote --tags origin refs/tags/v0.3.3)"
 
 Candidate mode checks only the fetched local tag refs and rejects a proposed
 tag that is already present. The gate also inspects every local `v*` tag
-pointing at `HEAD` and requires each to equal `v${Version}`. The publisher
-performs the final `ls-remote` check immediately before publication; remote
-inspection is deliberately not part of normal development or CI gates. On a
-GitHub tag event, the same Go test reads `GITHUB_REF_TYPE=tag` and
-`GITHUB_REF_NAME` and enforces the same identity. With no candidate, tag event,
+pointing at `HEAD` and requires each to satisfy `releaseTagMatches` (equal to
+`v${Version}`, or a `CHANGELOG.md` `"Module patch"` on the same `major.minor`
+line). The publisher performs the final `ls-remote` check immediately before
+publication; remote inspection is deliberately not part of normal development or
+CI gates. On a GitHub tag event, the same Go test reads `GITHUB_REF_TYPE=tag`
+and `GITHUB_REF_NAME` and enforces the same rule. With no candidate, tag event,
 or `v*` tag at `HEAD`, an ordinary untagged build remains valid.
 
 For each first-party plugin:
@@ -2394,6 +2440,12 @@ const MaxMediaSortFields = 4
 MaxMediaSortFields bounds the keys one MediaSortSpec may list.
 
 ```go
+const MaxNamingPresets = 16
+```
+
+MaxNamingPresets is the maximum number of naming presets one bundle may declare.
+
+```go
 const MaxVersionLabelLen = 64
 ```
 
@@ -2572,6 +2624,22 @@ func CardStyles() []string
 
 CardStyles returns the fixed section and surface card-style vocabulary.
 
+## func CompanionMatchModes
+
+```go
+func CompanionMatchModes() []string
+```
+
+CompanionMatchModes returns the closed vocabulary for CompanionSidecarSpec.MatchMode.
+
+## func CompanionSidecarKinds
+
+```go
+func CompanionSidecarKinds() []string
+```
+
+CompanionSidecarKinds returns the closed vocabulary for CompanionSidecarSpec.Kind.
+
 ## func CompatibleWithSDK
 
 ```go
@@ -2659,6 +2727,14 @@ func FilterableSourceKinds() []string
 ```
 
 FilterableSourceKinds returns the Source kinds that accept FieldFilters: the whole-catalog feeds, where "the items whose field equals this value" is a meaningful narrowing of an otherwise unscoped list.
+
+## func FolderUnitModes
+
+```go
+func FolderUnitModes() []string
+```
+
+FolderUnitModes returns the closed vocabulary for FileManagementSpec.FolderUnitMode.
 
 ## func GPUPostures
 
@@ -3112,6 +3188,22 @@ func SurfacePlacements() []string
 ```
 
 SurfacePlacements returns the closed vocabulary of placements a SurfaceSpec may target.
+
+## func TagMultiValueModes
+
+```go
+func TagMultiValueModes() []string
+```
+
+TagMultiValueModes returns the closed vocabulary for TagFieldMappingSpec.MultiValue.
+
+## func TagWritebackFormats
+
+```go
+func TagWritebackFormats() []string
+```
+
+TagWritebackFormats returns the closed vocabulary for TagWritebackSpec.Formats and TagFieldMappingSpec.FormatKeys keys.
 
 ## func TitleJoinRules
 
@@ -3575,6 +3667,10 @@ type Bundle struct {
 	// the Preview clips option and hover-preview clip generation; false by
 	// default so audio/image/karaoke plugins omit it.
 	SupportsPreviewClips bool `json:"supportsPreviewClips,omitempty"`
+	// FileManagement declares how Libraries bound to this plugin organize,
+	// name, sidecar-match, tag-writeback, and hygiene-check files on disk.
+	// Nil means the plugin declares no file-management specification.
+	FileManagement *FileManagementSpec `json:"fileManagement,omitempty"`
 }
 ```
 
@@ -3787,6 +3883,22 @@ type CollectionMember struct {
 
 CollectionMember is this foreign item's ordered position in one static (non-rule-driven) collection/playlist the source recorded (playlists and collections import as ordered Collections) — distinct from SmartCollection above, which covers the rule-driven case the seam still cannot import member-by-member. The source yields one CollectionMember per (item, collection) membership; the handler groups memberships that share a Name and orders them by Position to reconstruct the collection, using each member item's own Path/ExternalIDs as its identity — no separate member identity list is needed here.
 
+## type CompanionSidecarSpec
+
+```go
+type CompanionSidecarSpec struct {
+	Kind            string   `json:"kind"`
+	MatchMode       string   `json:"matchMode"`
+	Suffixes        []string `json:"suffixes,omitempty"`
+	FixedNames      []string `json:"fixedNames,omitempty"`
+	Extensions      []string `json:"extensions,omitempty"`
+	RenameWithMedia bool     `json:"renameWithMedia,omitempty"`
+	RewritePaths    bool     `json:"rewritePaths,omitempty"`
+}
+```
+
+CompanionSidecarSpec declares how a companion sidecar file is matched and maintained alongside primary media files.
+
 ## type ConfigCondition
 
 ```go
@@ -3920,6 +4032,17 @@ const (
 	DirectoryMediaFileCountMultiple DirectoryMediaFileCount = "multiple"
 )
 ```
+
+## type DiskHygieneSpec
+
+```go
+type DiskHygieneSpec struct {
+	JunkGlobs             []string `json:"junkGlobs,omitempty"`
+	FlagUnmatchedSidecars bool     `json:"flagUnmatchedSidecars,omitempty"`
+}
+```
+
+DiskHygieneSpec declares junk-file globs and unmatched-sidecar reporting.
 
 ## type DocumentMapping
 
@@ -4350,6 +4473,21 @@ type FieldSpec struct {
 ```
 
 FieldSpec is one declared field on an Entity Kind (or on the wire entity Media itself, via Bundle.MediaFields).
+
+## type FileManagementSpec
+
+```go
+type FileManagementSpec struct {
+	StorageBacked     bool                   `json:"storageBacked,omitempty"`
+	Presets           []NamingPresetSpec     `json:"presets,omitempty"`
+	FolderUnitMode    string                 `json:"folderUnitMode,omitempty"`
+	CompanionSidecars []CompanionSidecarSpec `json:"companionSidecars,omitempty"`
+	TagWriteback      *TagWritebackSpec      `json:"tagWriteback,omitempty"`
+	HygieneRules      *DiskHygieneSpec       `json:"hygieneRules,omitempty"`
+}
+```
+
+FileManagementSpec declares how Libraries bound to a plugin organize, name, match companion sidecars, write back tags, and check disk hygiene.
 
 ## type FilenameParser
 
@@ -5322,6 +5460,21 @@ type MediaSortSpec struct {
 ```
 
 MediaSortSpec is a plugin-named order over its own Media fields (Bundle. MediaSorts): karaoke's "Disc order" sorts by brand, then disc, then track. Hosts order a Library browse by each field in turn, ignoring case, then by title; an item without a value for a key sorts after the items that have one, before the next key decides.
+
+## type NamingPresetSpec
+
+```go
+type NamingPresetSpec struct {
+	ID          string       `json:"id"`
+	DisplayName LocaleString `json:"displayName"`
+	FamilyScope string       `json:"familyScope,omitempty"`
+	MediaClass  string       `json:"mediaClass,omitempty"`
+	Template    string       `json:"template"`
+	Default     bool         `json:"default,omitempty"`
+}
+```
+
+NamingPresetSpec declares one plugin-owned file-naming template preset.
 
 ## type OriginHeader
 
@@ -6998,6 +7151,32 @@ func SurfaceTemplateDefinitions() []SurfaceTemplateDef
 
 SurfaceTemplateDefinitions returns copies of the Beamfall-owned built-in surface template definitions.
 
+## type TagFieldMappingSpec
+
+```go
+type TagFieldMappingSpec struct {
+	Source     string            `json:"source"`
+	FormatKeys map[string]string `json:"formatKeys"`
+	MultiValue string            `json:"multiValue,omitempty"`
+	Writable   bool              `json:"writable,omitempty"`
+}
+```
+
+TagFieldMappingSpec maps one template token source onto per-format tag keys.
+
+## type TagWritebackSpec
+
+```go
+type TagWritebackSpec struct {
+	Formats          []string              `json:"formats"`
+	FieldMappings    []TagFieldMappingSpec `json:"fieldMappings,omitempty"`
+	EmbedArtworkSlot string                `json:"embedArtworkSlot,omitempty"`
+	SidecarWASMHook  bool                  `json:"sidecarWASMHook,omitempty"`
+}
+```
+
+TagWritebackSpec declares embedded and sidecar tag-writeback capabilities.
+
 ## type TypedMediaFieldParser
 
 ```go
@@ -8091,6 +8270,14 @@ func RunContextConformance(t *testing.T, p sdk.ContextFilenameParser, vectors []
 
 RunContextConformance asserts a ContextFilenameParser matches its golden vectors, is deterministic, and preserves its legacy Parse result when the context is absent or unrecognized. A vector table must cover the bounded unknown/single/multiple directory-media-file shapes in addition to the same refusal and multi-field coverage floor as RunConformance.
 
+## func RunFileManagementConformance
+
+```go
+func RunFileManagementConformance(t *testing.T, bundle sdk.Bundle, fixtures []FileManagementFixture)
+```
+
+RunFileManagementConformance verifies that bundle's FileManagementSpec is valid and that each fixture's preset renders deterministically to the expected cross-platform sanitized path.
+
 ## func RunImporterConformance
 
 ```go
@@ -8193,6 +8380,20 @@ type ContextParseVector struct {
 ```
 
 ContextParseVector is one golden contextual filename-parse case. It is separate from ParseVector so adding the optional context seam does not alter existing plugin fixture literals.
+
+## type FileManagementFixture
+
+```go
+type FileManagementFixture struct {
+	Name                string
+	PresetID            string
+	Context             filetemplate.Context
+	WantPath            string
+	WantMissingRequired bool
+}
+```
+
+FileManagementFixture is one golden file-naming conformance case for RunFileManagementConformance: a declared preset ID, a render Context, and the expected sanitized relative path or MissingRequired outcome.
 
 ## type GateClass
 
@@ -8770,21 +8971,29 @@ const (
 	ABIVersion = 1
 
 	// Operation names dispatched inside ABIRequest.Operation.
-	OpParseFilename       = "parse_filename"
-	OpParseFilenameBatch  = "parse_filename_batch"
-	OpScoreCandidate      = "score_candidate"
-	OpScoreCandidateBatch = "score_candidate_batch"
-	OpRunAction           = "run_action"
-	OpFormatWebhook       = "format_webhook"
-	OpSurfaceQuery        = "surface_query"
-	OpSurfaceAction       = "surface_action"
-	OpHandleExtension     = "handle_extension"
-	OpSubtitleSearch      = "subtitle_search"
-	OpSubtitleDownload    = "subtitle_download"
-	OpRunScheduledTask    = "run_scheduled_task"
-	OpOnEvent             = "on_event"
-	OpMetadataSearch      = "metadata_search"
-	OpMetadataFetch       = "metadata_fetch"
+	OpParseFilename        = "parse_filename"
+	OpParseFilenameBatch   = "parse_filename_batch"
+	OpScoreCandidate       = "score_candidate"
+	OpScoreCandidateBatch  = "score_candidate_batch"
+	OpRunAction            = "run_action"
+	OpFormatWebhook        = "format_webhook"
+	OpSurfaceQuery         = "surface_query"
+	OpSurfaceAction        = "surface_action"
+	OpHandleExtension      = "handle_extension"
+	OpSubtitleSearch       = "subtitle_search"
+	OpSubtitleDownload     = "subtitle_download"
+	OpRunScheduledTask     = "run_scheduled_task"
+	OpOnEvent              = "on_event"
+	OpMetadataSearch       = "metadata_search"
+	OpMetadataFetch        = "metadata_fetch"
+	OpWriteSidecar         = "write_sidecar"
+	OpValidateLibrarySetup = "validate_library_setup"
+	OpApplyLibrarySetup    = "apply_library_setup"
+	OpLiveLineup           = "live_lineup"
+	OpLiveSchedule         = "live_schedule"
+	OpLiveResolve          = "live_resolve"
+	OpScrobbleSubmit       = "scrobble_submit"
+	OpImportItems          = "import_items"
 
 	// Host RPC method names dispatched through beamfall_host.host_call.
 	MethodLog                       = "log"
@@ -8822,6 +9031,11 @@ const (
 	ParseHintSourceFilename = "filename"
 	ParseHintSourceNFO      = "nfo"
 	ParseHintSourceSidecar  = "sidecar"
+
+	// Closed DirectoryMediaFileCount values for ParseContext.DirectoryMediaFileCount.
+	DirectoryMediaFileCountUnknown  = ""
+	DirectoryMediaFileCountSingle   = "single"
+	DirectoryMediaFileCountMultiple = "multiple"
 
 	// Closed externally writable skip-segment kinds for MarkerWrite.SegmentKind.
 	SegmentKindIntro   = "intro"
@@ -8974,6 +9188,28 @@ type ABIResponse struct {
 ```
 
 ABIResponse is written as a single JSON payload to the WASI module's stdout.
+
+## type ApplyLibrarySetupRequest
+
+```go
+type ApplyLibrarySetupRequest struct {
+	LibraryID string            `json:"libraryID"`
+	TypeID    string            `json:"typeID"`
+	Input     LibrarySetupInput `json:"input"`
+}
+```
+
+ApplyLibrarySetupRequest encodes inputs for OpApplyLibrarySetup.
+
+## type ApplyLibrarySetupResponse
+
+```go
+type ApplyLibrarySetupResponse struct {
+	Refused []LibrarySetupRefusal `json:"refused,omitempty"`
+}
+```
+
+ApplyLibrarySetupResponse encodes outputs for OpApplyLibrarySetup.
 
 ## type CallerContext
 
@@ -9363,21 +9599,29 @@ HandleExtensionResponse encodes outputs for OpHandleExtension.
 
 ```go
 type Handler struct {
-	ParseFilename       func(cfg map[string]string, req ParseFilenameRequest) (ParseFilenameResponse, error)
-	ParseFilenameBatch  func(cfg map[string]string, req ParseFilenameBatchRequest) (ParseFilenameBatchResponse, error)
-	ScoreCandidate      func(cfg map[string]string, req ScoreCandidateRequest) (ScoreCandidateResponse, error)
-	ScoreCandidateBatch func(cfg map[string]string, req ScoreCandidateBatchRequest) (ScoreCandidateBatchResponse, error)
-	RunAction           func(cfg map[string]string, req RunActionRequest) (RunActionResponse, error)
-	FormatWebhook       func(cfg map[string]string, req FormatWebhookRequest) (FormatWebhookResponse, error)
-	QuerySurface        func(cfg map[string]string, req SurfaceQueryRequest) (SurfaceQueryResponse, error)
-	InvokeSurfaceAction func(cfg map[string]string, req SurfaceActionRequest) (SurfaceActionResponse, error)
-	HandleExtension     func(cfg map[string]string, req HandleExtensionRequest) (HandleExtensionResponse, error)
-	SubtitleSearch      func(cfg map[string]string, req SubtitleSearchRequest) (SubtitleSearchResponse, error)
-	SubtitleDownload    func(cfg map[string]string, req SubtitleDownloadRequest) (SubtitleDownloadResponse, error)
-	RunScheduledTask    func(cfg map[string]string, req ScheduledTaskRequest) (ScheduledTaskResponse, error)
-	OnEvent             func(cfg map[string]string, req EventRequest) (EventResponse, error)
-	MetadataSearch      func(cfg map[string]string, req MetadataSearchRequest) (MetadataSearchResponse, error)
-	MetadataFetch       func(cfg map[string]string, req MetadataFetchRequest) (MetadataFetchResponse, error)
+	ParseFilename        func(cfg map[string]string, req ParseFilenameRequest) (ParseFilenameResponse, error)
+	ParseFilenameBatch   func(cfg map[string]string, req ParseFilenameBatchRequest) (ParseFilenameBatchResponse, error)
+	ScoreCandidate       func(cfg map[string]string, req ScoreCandidateRequest) (ScoreCandidateResponse, error)
+	ScoreCandidateBatch  func(cfg map[string]string, req ScoreCandidateBatchRequest) (ScoreCandidateBatchResponse, error)
+	RunAction            func(cfg map[string]string, req RunActionRequest) (RunActionResponse, error)
+	FormatWebhook        func(cfg map[string]string, req FormatWebhookRequest) (FormatWebhookResponse, error)
+	QuerySurface         func(cfg map[string]string, req SurfaceQueryRequest) (SurfaceQueryResponse, error)
+	InvokeSurfaceAction  func(cfg map[string]string, req SurfaceActionRequest) (SurfaceActionResponse, error)
+	HandleExtension      func(cfg map[string]string, req HandleExtensionRequest) (HandleExtensionResponse, error)
+	SubtitleSearch       func(cfg map[string]string, req SubtitleSearchRequest) (SubtitleSearchResponse, error)
+	SubtitleDownload     func(cfg map[string]string, req SubtitleDownloadRequest) (SubtitleDownloadResponse, error)
+	RunScheduledTask     func(cfg map[string]string, req ScheduledTaskRequest) (ScheduledTaskResponse, error)
+	OnEvent              func(cfg map[string]string, req EventRequest) (EventResponse, error)
+	MetadataSearch       func(cfg map[string]string, req MetadataSearchRequest) (MetadataSearchResponse, error)
+	MetadataFetch        func(cfg map[string]string, req MetadataFetchRequest) (MetadataFetchResponse, error)
+	WriteSidecar         func(cfg map[string]string, req WriteSidecarRequest) (WriteSidecarResponse, error)
+	ValidateLibrarySetup func(cfg map[string]string, req ValidateLibrarySetupRequest) (ValidateLibrarySetupResponse, error)
+	ApplyLibrarySetup    func(cfg map[string]string, req ApplyLibrarySetupRequest) (ApplyLibrarySetupResponse, error)
+	LiveLineup           func(cfg map[string]string, req LiveLineupRequest) (LiveLineupResponse, error)
+	LiveSchedule         func(cfg map[string]string, req LiveScheduleRequest) (LiveScheduleResponse, error)
+	LiveResolve          func(cfg map[string]string, req LiveResolveRequest) (LiveResolveResponse, error)
+	ScrobbleSubmit       func(cfg map[string]string, req ScrobbleSubmitRequest) (ScrobbleSubmitResponse, error)
+	ImportItems          func(cfg map[string]string, req ImportItemsRequest) (ImportItemsResponse, error)
 }
 ```
 
@@ -9421,6 +9665,61 @@ type HostCallResponse struct {
 
 HostCallResponse is the JSON-RPC reply returned via beamfall\_host.host\_read.
 
+## type ImportItemsRequest
+
+```go
+type ImportItemsRequest struct {
+	ImporterID    string   `json:"importerID"`
+	Input         string   `json:"input,omitempty"`
+	Categories    []string `json:"categories,omitempty"`
+	CredentialRef string   `json:"credentialRef,omitempty"`
+	ExportData    []byte   `json:"exportData,omitempty"`
+	ExportBody    string   `json:"exportBody,omitempty"`
+	SourceURL     string   `json:"sourceURL,omitempty"`
+	Conflict      string   `json:"conflict,omitempty"`
+	Cursor        string   `json:"cursor,omitempty"`
+}
+```
+
+ImportItemsRequest encodes inputs for OpImportItems (matching ImporterSpec).
+
+## type ImportItemsResponse
+
+```go
+type ImportItemsResponse struct {
+	Items      []ImportedItem `json:"items"`
+	NextCursor string         `json:"nextCursor,omitempty"`
+	Warnings   []string       `json:"warnings,omitempty"`
+}
+```
+
+ImportItemsResponse encodes outputs for OpImportItems.
+
+## type ImportedItem
+
+```go
+type ImportedItem struct {
+	Category        string            `json:"category"`
+	Path            string            `json:"path,omitempty"`
+	ExternalIDs     map[string]string `json:"externalIDs,omitempty"`
+	Title           string            `json:"title,omitempty"`
+	Year            int               `json:"year,omitempty"`
+	MediaClass      string            `json:"mediaClass,omitempty"`
+	Watched         *bool             `json:"watched,omitempty"`
+	PositionSeconds float64           `json:"positionSeconds,omitempty"`
+	WatchedAt       *time.Time        `json:"watchedAt,omitempty"`
+	Rating          *float64          `json:"rating,omitempty"`
+	CollectionName  string            `json:"collectionName,omitempty"`
+	CollectionOrder int               `json:"collectionOrder,omitempty"`
+	SubscriptionURL string            `json:"subscriptionURL,omitempty"`
+	FeedURL         string            `json:"feedURL,omitempty"`
+	GUID            string            `json:"guid,omitempty"`
+	Played          *bool             `json:"played,omitempty"`
+}
+```
+
+ImportedItem encodes one behavioral-state record emitted by OpImportItems.
+
 ## type ItemAction
 
 ```go
@@ -9437,6 +9736,143 @@ type ItemAction struct {
 ```
 
 ItemAction renders one host-managed interactive button on a surface card or header.
+
+## type LibrarySetupHeader
+
+```go
+type LibrarySetupHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+```
+
+LibrarySetupHeader mirrors sdk.LibrarySetupHeader over the ABI v1 wire format.
+
+## type LibrarySetupInput
+
+```go
+type LibrarySetupInput struct {
+	Folders []string            `json:"folders,omitempty"`
+	Values  []LibrarySetupValue `json:"values,omitempty"`
+}
+```
+
+LibrarySetupInput mirrors sdk.LibrarySetupInput over the ABI v1 wire format.
+
+## type LibrarySetupRefusal
+
+```go
+type LibrarySetupRefusal struct {
+	Field string `json:"field"`
+	Index int    `json:"index"`
+	Code  string `json:"code"`
+}
+```
+
+LibrarySetupRefusal mirrors sdk.LibrarySetupRefusal over the ABI v1 wire format.
+
+## type LibrarySetupValue
+
+```go
+type LibrarySetupValue struct {
+	Name    string               `json:"name"`
+	Value   string               `json:"value,omitempty"`
+	Values  []string             `json:"values,omitempty"`
+	Headers []LibrarySetupHeader `json:"headers,omitempty"`
+}
+```
+
+LibrarySetupValue mirrors sdk.LibrarySetupValue over the ABI v1 wire format.
+
+## type LiveLineupRequest
+
+```go
+type LiveLineupRequest struct {
+	LibraryID string `json:"libraryID,omitempty"`
+}
+```
+
+LiveLineupRequest encodes inputs for OpLiveLineup.
+
+## type LiveLineupResponse
+
+```go
+type LiveLineupResponse struct {
+	Sources []LiveSource `json:"sources"`
+}
+```
+
+LiveLineupResponse encodes outputs for OpLiveLineup.
+
+## type LiveOrigin
+
+```go
+type LiveOrigin struct {
+	URL           string         `json:"url,omitempty"`
+	PeerBindingID string         `json:"peerBindingID,omitempty"`
+	RequestTarget string         `json:"requestTarget,omitempty"`
+	Headers       []OriginHeader `json:"headers,omitempty"`
+}
+```
+
+LiveOrigin mirrors sdk.LiveOrigin over the ABI v1 wire format.
+
+## type LiveResolveRequest
+
+```go
+type LiveResolveRequest struct {
+	LibraryID string `json:"libraryID,omitempty"`
+	Locator   string `json:"locator"`
+}
+```
+
+LiveResolveRequest encodes inputs for OpLiveResolve.
+
+## type LiveResolveResponse
+
+```go
+type LiveResolveResponse struct {
+	Origin LiveOrigin `json:"origin"`
+}
+```
+
+LiveResolveResponse encodes outputs for OpLiveResolve.
+
+## type LiveScheduleRequest
+
+```go
+type LiveScheduleRequest struct {
+	LibraryID string         `json:"libraryID,omitempty"`
+	Window    ScheduleWindow `json:"window"`
+}
+```
+
+LiveScheduleRequest encodes inputs for OpLiveSchedule.
+
+## type LiveScheduleResponse
+
+```go
+type LiveScheduleResponse struct {
+	Slots []ScheduleSlot `json:"slots"`
+}
+```
+
+LiveScheduleResponse encodes outputs for OpLiveSchedule.
+
+## type LiveSource
+
+```go
+type LiveSource struct {
+	Key        string `json:"key"`
+	Number     string `json:"number,omitempty"`
+	Title      string `json:"title"`
+	ArtworkRef string `json:"artworkRef,omitempty"`
+	Locator    string `json:"locator"`
+	MaxTunes   int    `json:"maxTunes,omitempty"`
+}
+```
+
+LiveSource mirrors sdk.LiveSource over the ABI v1 wire format.
 
 ## type LogRequest
 
@@ -9575,6 +10011,28 @@ type MetadataSearchResponse struct {
 
 MetadataSearchResponse encodes outputs for OpMetadataSearch.
 
+## type OriginHeader
+
+```go
+type OriginHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+```
+
+OriginHeader mirrors sdk.OriginHeader over the ABI v1 wire format.
+
+## type ParseContext
+
+```go
+type ParseContext struct {
+	DirectoryMediaFileCount string `json:"directoryMediaFileCount,omitempty"`
+	FamilyScope             string `json:"familyScope,omitempty"`
+}
+```
+
+ParseContext mirrors sdk.ParseContext over the ABI v1 wire format.
+
 ## type ParseFilenameBatchRequest
 
 ```go
@@ -9599,8 +10057,9 @@ ParseFilenameBatchResponse encodes outputs for OpParseFilenameBatch.
 
 ```go
 type ParseFilenameRequest struct {
-	Path  string     `json:"path"`
-	Probe ParseProbe `json:"probe"`
+	Path    string       `json:"path"`
+	Probe   ParseProbe   `json:"probe"`
+	Context ParseContext `json:"context,omitempty"`
 }
 ```
 
@@ -9610,8 +10069,10 @@ ParseFilenameRequest encodes inputs for OpParseFilename.
 
 ```go
 type ParseFilenameResponse struct {
-	Matched bool        `json:"matched"`
-	Parsed  ParsedMedia `json:"parsed"`
+	Matched          bool              `json:"matched"`
+	Parsed           ParsedMedia       `json:"parsed"`
+	MediaFields      []ParsedTextField `json:"mediaFields,omitempty"`
+	TypedMediaFields []ParsedField     `json:"typedMediaFields,omitempty"`
 }
 ```
 
@@ -9629,6 +10090,18 @@ type ParseProbe struct {
 ```
 
 ParseProbe mirrors sdk.ParseProbe over the ABI v1 wire format.
+
+## type ParsedField
+
+```go
+type ParsedField struct {
+	Name string    `json:"name"`
+	Text string    `json:"text,omitempty"`
+	Date time.Time `json:"date,omitempty"`
+}
+```
+
+ParsedField mirrors sdk.ParsedField over the ABI v1 wire format. Exactly one of Text and Date carries the value.
 
 ## type ParsedMedia
 
@@ -9650,6 +10123,17 @@ type ParsedMedia struct {
 ```
 
 ParsedMedia mirrors sdk.ParsedMedia over the ABI v1 wire format.
+
+## type ParsedTextField
+
+```go
+type ParsedTextField struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+```
+
+ParsedTextField mirrors sdk.ParsedTextField over the ABI v1 wire format.
 
 ## type PlaybackReadStateRequest
 
@@ -9720,6 +10204,35 @@ type RunActionResponse struct {
 
 RunActionResponse encodes outputs for OpRunAction.
 
+## type ScheduleSlot
+
+```go
+type ScheduleSlot struct {
+	SourceKey  string    `json:"sourceKey"`
+	Start      time.Time `json:"start"`
+	End        time.Time `json:"end"`
+	Title      string    `json:"title"`
+	Subtitle   string    `json:"subtitle,omitempty"`
+	Summary    string    `json:"summary,omitempty"`
+	Tags       []string  `json:"tags,omitempty"`
+	ArtworkRef string    `json:"artworkRef,omitempty"`
+	Rating     string    `json:"rating,omitempty"`
+}
+```
+
+ScheduleSlot mirrors sdk.ScheduleSlot over the ABI v1 wire format.
+
+## type ScheduleWindow
+
+```go
+type ScheduleWindow struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+```
+
+ScheduleWindow mirrors sdk.ScheduleWindow over the ABI v1 wire format.
+
 ## type ScheduledTaskRequest
 
 ```go
@@ -9784,6 +10297,74 @@ type ScoreCandidateResponse struct {
 ```
 
 ScoreCandidateResponse encodes outputs for OpScoreCandidate.
+
+## type ScrobbleExternalID
+
+```go
+type ScrobbleExternalID struct {
+	Scheme string `json:"scheme"`
+	Value  string `json:"value"`
+}
+```
+
+ScrobbleExternalID mirrors scrobble.ExternalID over the ABI v1 wire format.
+
+## type ScrobbleMusicMetadata
+
+```go
+type ScrobbleMusicMetadata struct {
+	Artist      string `json:"artist,omitempty"`
+	Album       string `json:"album,omitempty"`
+	ArtistMBID  string `json:"artistMBID,omitempty"`
+	ReleaseMBID string `json:"releaseMBID,omitempty"`
+}
+```
+
+ScrobbleMusicMetadata mirrors scrobble.MusicMetadata over the ABI v1 wire format.
+
+## type ScrobbleSubmitRequest
+
+```go
+type ScrobbleSubmitRequest struct {
+	Service      string               `json:"service,omitempty"`
+	Event        ScrobbleWatchedEvent `json:"event"`
+	Identity     ScrobbleExternalID   `json:"identity"`
+	Secret       string               `json:"secret,omitempty"`
+	AccountLabel string               `json:"accountLabel,omitempty"`
+}
+```
+
+ScrobbleSubmitRequest encodes inputs for OpScrobbleSubmit (matching scrobble.Adapter).
+
+## type ScrobbleSubmitResponse
+
+```go
+type ScrobbleSubmitResponse struct {
+	Accepted bool   `json:"accepted"`
+	Message  string `json:"message,omitempty"`
+}
+```
+
+ScrobbleSubmitResponse encodes outputs for OpScrobbleSubmit.
+
+## type ScrobbleWatchedEvent
+
+```go
+type ScrobbleWatchedEvent struct {
+	ProfileID   string                `json:"profileID,omitempty"`
+	MediaID     string                `json:"mediaID,omitempty"`
+	LibraryID   string                `json:"libraryID,omitempty"`
+	Class       string                `json:"class,omitempty"`
+	TargetHint  string                `json:"targetHint,omitempty"`
+	Title       string                `json:"title,omitempty"`
+	Year        int                   `json:"year,omitempty"`
+	ExternalIDs []ScrobbleExternalID  `json:"externalIDs,omitempty"`
+	Music       ScrobbleMusicMetadata `json:"music,omitempty"`
+	WatchedAt   time.Time             `json:"watchedAt,omitempty"`
+}
+```
+
+ScrobbleWatchedEvent mirrors scrobble.WatchedEvent over the ABI v1 wire format.
 
 ## type StateDeleteRequest
 
@@ -10003,4 +10584,58 @@ type SurfaceQueryResponse struct {
 ```
 
 SurfaceQueryResponse encodes host-sanitized surface state for OpSurfaceQuery.
+
+## type ValidateLibrarySetupRequest
+
+```go
+type ValidateLibrarySetupRequest struct {
+	TypeID string            `json:"typeID"`
+	Input  LibrarySetupInput `json:"input"`
+}
+```
+
+ValidateLibrarySetupRequest encodes inputs for OpValidateLibrarySetup.
+
+## type ValidateLibrarySetupResponse
+
+```go
+type ValidateLibrarySetupResponse struct {
+	Refusals []LibrarySetupRefusal `json:"refusals,omitempty"`
+}
+```
+
+ValidateLibrarySetupResponse encodes outputs for OpValidateLibrarySetup.
+
+## type WriteSidecarRequest
+
+```go
+type WriteSidecarRequest struct {
+	MediaID         string            `json:"mediaID,omitempty"`
+	MediaClass      string            `json:"mediaClass,omitempty"`
+	Format          string            `json:"format,omitempty"`
+	Title           string            `json:"title,omitempty"`
+	Year            int               `json:"year,omitempty"`
+	Summary         string            `json:"summary,omitempty"`
+	Fields          map[string]any    `json:"fields,omitempty"`
+	ExternalIDs     map[string]string `json:"externalIDs,omitempty"`
+	ExistingContent string            `json:"existingContent,omitempty"`
+	Locale          string            `json:"locale,omitempty"`
+}
+```
+
+WriteSidecarRequest encodes inputs for OpWriteSidecar when a plugin enables TagWritebackSpec.SidecarWASMHook.
+
+## type WriteSidecarResponse
+
+```go
+type WriteSidecarResponse struct {
+	Filename    string `json:"filename,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+	Format      string `json:"format,omitempty"`
+	Data        []byte `json:"data,omitempty"`
+	Body        string `json:"body,omitempty"`
+}
+```
+
+WriteSidecarResponse encodes outputs for OpWriteSidecar. Guests may populate Data (raw bytes, base64-encoded in JSON) or Body (UTF-8 sidecar text) alongside Filename, Format, and ContentType.
 

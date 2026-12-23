@@ -140,6 +140,14 @@ func RunContextConformance(t *testing.T, p sdk.ContextFilenameParser, vectors []
 
 RunContextConformance asserts a ContextFilenameParser matches its golden vectors, is deterministic, and preserves its legacy Parse result when the context is absent or unrecognized. A vector table must cover the bounded unknown/single/multiple directory-media-file shapes in addition to the same refusal and multi-field coverage floor as RunConformance.
 
+## func RunFileManagementConformance
+
+```go
+func RunFileManagementConformance(t *testing.T, bundle sdk.Bundle, fixtures []FileManagementFixture)
+```
+
+RunFileManagementConformance verifies that bundle's FileManagementSpec is valid and that each fixture's preset renders deterministically to the expected cross-platform sanitized path.
+
 ## func RunImporterConformance
 
 ```go
@@ -242,6 +250,20 @@ type ContextParseVector struct {
 ```
 
 ContextParseVector is one golden contextual filename-parse case. It is separate from ParseVector so adding the optional context seam does not alter existing plugin fixture literals.
+
+## type FileManagementFixture
+
+```go
+type FileManagementFixture struct {
+	Name                string
+	PresetID            string
+	Context             filetemplate.Context
+	WantPath            string
+	WantMissingRequired bool
+}
+```
+
+FileManagementFixture is one golden file-naming conformance case for RunFileManagementConformance: a declared preset ID, a render Context, and the expected sanitized relative path or MissingRequired outcome.
 
 ## type GateClass
 

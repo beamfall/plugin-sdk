@@ -54,9 +54,13 @@ checks continue to evaluate against `0.7.1`.
   never sibling names or exact unbounded counts. Its zero value is absent/
   unknown; unknown or future values must preserve the legacy `Parse` result.
 - Any change that adds exported contract surface, such as that optional seam,
-  ships in a coordinated release. Every release keeps a distinct exact
-  identity: `bundle.go` `Version` must match the next unused release tag
-  exactly before publication. Core
+  ships in a coordinated release. Minor releases and matrix-bumping patch
+  releases set `bundle.go` `Version` to match the next unused release tag
+  exactly before publication. Strictly additive module patches on the current
+  `major.minor` line (such as `v0.7.2`–`v0.7.13`) may leave `bundle.go`
+  `const Version` frozen on the line's base version provided their `## vX.Y.Z`
+  section in `CHANGELOG.md` includes the `"Module patch"` marker that
+  `releaseTagMatches` requires. Core
   and first-party plugins may adopt a release only by pinning that module
   version and passing their conformance gates; floating HEAD and committed
   local `replace` pins do not count as release adoption.
@@ -349,9 +353,13 @@ step, and the compatibility matrix is re-recorded from those releases.
 
 ## Compatibility check
 
-Before checking an SDK release candidate, set `bundle.go` to the next unused
-release semver, then run the gate in candidate mode with the matching tag (for
-example, for a `0.3.3` release):
+Before checking an SDK release candidate, either set `bundle.go` `Version` to
+the next unused release semver (for minor releases and matrix-bumping patch
+releases) or, for an additive module patch on the current `major.minor` line,
+keep `bundle.go` `const Version` at the line's base version and add a
+`## vX.Y.Z` section to `CHANGELOG.md` containing `"Module patch"`. Then run the
+gate in candidate mode with the matching tag (for example, for a `0.3.3`
+release):
 
 ```sh
 git fetch --tags origin
@@ -361,11 +369,12 @@ test -z "$(git ls-remote --tags origin refs/tags/v0.3.3)"
 
 Candidate mode checks only the fetched local tag refs and rejects a proposed
 tag that is already present. The gate also inspects every local `v*` tag
-pointing at `HEAD` and requires each to equal `v${Version}`. The publisher
-performs the final `ls-remote` check immediately before publication; remote
-inspection is deliberately not part of normal development or CI gates. On a
-GitHub tag event, the same Go test reads `GITHUB_REF_TYPE=tag` and
-`GITHUB_REF_NAME` and enforces the same identity. With no candidate, tag event,
+pointing at `HEAD` and requires each to satisfy `releaseTagMatches` (equal to
+`v${Version}`, or a `CHANGELOG.md` `"Module patch"` on the same `major.minor`
+line). The publisher performs the final `ls-remote` check immediately before
+publication; remote inspection is deliberately not part of normal development or
+CI gates. On a GitHub tag event, the same Go test reads `GITHUB_REF_TYPE=tag`
+and `GITHUB_REF_NAME` and enforces the same rule. With no candidate, tag event,
 or `v*` tag at `HEAD`, an ordinary untagged build remains valid.
 
 For each first-party plugin:
