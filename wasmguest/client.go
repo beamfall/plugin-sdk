@@ -39,6 +39,8 @@ type Handler struct {
 	LiveLineup           func(cfg map[string]string, req LiveLineupRequest) (LiveLineupResponse, error)
 	LiveSchedule         func(cfg map[string]string, req LiveScheduleRequest) (LiveScheduleResponse, error)
 	LiveResolve          func(cfg map[string]string, req LiveResolveRequest) (LiveResolveResponse, error)
+	ScrobbleSubmit       func(cfg map[string]string, req ScrobbleSubmitRequest) (ScrobbleSubmitResponse, error)
+	ImportItems          func(cfg map[string]string, req ImportItemsRequest) (ImportItemsResponse, error)
 }
 
 // Run reads one ABIRequest JSON envelope from os.Stdin, dispatches it to h,
@@ -351,6 +353,12 @@ func Dispatch(raw []byte, h Handler) []byte {
 
 	case OpLiveResolve:
 		return dispatchTyped(req.Operation, req.Payload, cfg, h.LiveResolve)
+
+	case OpScrobbleSubmit:
+		return dispatchTyped(req.Operation, req.Payload, cfg, h.ScrobbleSubmit)
+
+	case OpImportItems:
+		return dispatchTyped(req.Operation, req.Payload, cfg, h.ImportItems)
 
 	default:
 		return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))

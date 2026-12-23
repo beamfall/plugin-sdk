@@ -1170,6 +1170,135 @@ func TestDispatchLiveSourceOps(t *testing.T) {
 	})
 }
 
+func TestDispatchScrobbleAndImportOps(t *testing.T) {
+	watchedAt := time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC)
+
+	t.Run("scrobble_submit", func(t *testing.T) {
+		raw := makeABIRequest(t, ABIVersion, OpScrobbleSubmit, map[string]string{"env": "prod"}, ScrobbleSubmitRequest{
+			Service: "trakt",
+			Event: ScrobbleWatchedEvent{
+				ProfileID:  "prof-1",
+				MediaID:    "media-1",
+				LibraryID:  "lib-1",
+				Class:      "video",
+				TargetHint: "standalone",
+				Title:      "The Matrix",
+				Year:       1999,
+				ExternalIDs: []ScrobbleExternalID{
+					{Scheme: "tmdb", Value: "603"},
+				},
+				WatchedAt: watchedAt,
+			},
+			Identity:     ScrobbleExternalID{Scheme: "tmdb", Value: "603"},
+			Secret:       "tok-secret",
+			AccountLabel: "alice",
+		})
+
+		unhandled := decodeABIResponse(t, Dispatch(raw, Handler{}))
+		if unhandled.OK || !strings.Contains(unhandled.Error, "unsupported operation") {
+			t.Fatalf("unset handler = %+v, want unsupported operation", unhandled)
+		}
+
+		h := Handler{
+			ScrobbleSubmit: func(cfg map[string]string, req ScrobbleSubmitRequest) (ScrobbleSubmitResponse, error) {
+				if cfg["env"] != "prod" {
+					t.Fatalf("cfg = %+v, want env=prod", cfg)
+				}
+				if req.Service != "trakt" || req.Identity.Scheme != "tmdb" || req.Identity.Value != "603" || req.Event.Title != "The Matrix" {
+					t.Fatalf("unexpected request: %+v", req)
+				}
+				return ScrobbleSubmitResponse{Accepted: true, Message: "scrobbled"}, nil
+			},
+		}
+		resp := decodeABIResponse(t, Dispatch(raw, h))
+		if !resp.OK {
+			t.Fatalf("Dispatch failed: %+v", resp)
+		}
+		var out ScrobbleSubmitResponse
+		if err := json.Unmarshal(resp.Data, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if !out.Accepted || out.Message != "scrobbled" {
+			t.Fatalf("unexpected response: %+v", out)
+		}
+
+		hErr := Handler{
+			ScrobbleSubmit: func(map[string]string, ScrobbleSubmitRequest) (ScrobbleSubmitResponse, error) {
+				return ScrobbleSubmitResponse{}, errors.New("upstream 429")
+			},
+		}
+		errResp := decodeABIResponse(t, Dispatch(raw, hErr))
+		if errResp.OK || !strings.Contains(errResp.Error, "upstream 429") {
+			t.Fatalf("got %+v, want upstream 429", errResp)
+		}
+	})
+
+	t.Run("import_items", func(t *testing.T) {
+		raw := makeABIRequest(t, ABIVersion, OpImportItems, map[string]string{"mode": "dry"}, ImportItemsRequest{
+			ImporterID: "plex",
+			Input:      "export-file",
+			Categories: []string{"watch-state", "ratings"},
+			ExportBody: "<MediaContainer/>",
+			Conflict:   "additive",
+			Cursor:     "page-1",
+		})
+
+		unhandled := decodeABIResponse(t, Dispatch(raw, Handler{}))
+		if unhandled.OK || !strings.Contains(unhandled.Error, "unsupported operation") {
+			t.Fatalf("unset handler = %+v, want unsupported operation", unhandled)
+		}
+
+		watched := true
+		rating := 9.0
+		h := Handler{
+			ImportItems: func(cfg map[string]string, req ImportItemsRequest) (ImportItemsResponse, error) {
+				if cfg["mode"] != "dry" {
+					t.Fatalf("cfg = %+v, want mode=dry", cfg)
+				}
+				if req.ImporterID != "plex" || req.Input != "export-file" || len(req.Categories) != 2 || req.Cursor != "page-1" {
+					t.Fatalf("unexpected request: %+v", req)
+				}
+				return ImportItemsResponse{
+					Items: []ImportedItem{
+						{
+							Category:    "watch-state",
+							ExternalIDs: map[string]string{"imdb": "tt0133093"},
+							Title:       "The Matrix",
+							Year:        1999,
+							MediaClass:  "video",
+							Watched:     &watched,
+							WatchedAt:   &watchedAt,
+							Rating:      &rating,
+						},
+					},
+					NextCursor: "page-2",
+				}, nil
+			},
+		}
+		resp := decodeABIResponse(t, Dispatch(raw, h))
+		if !resp.OK {
+			t.Fatalf("Dispatch failed: %+v", resp)
+		}
+		var out ImportItemsResponse
+		if err := json.Unmarshal(resp.Data, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(out.Items) != 1 || out.Items[0].Category != "watch-state" || out.NextCursor != "page-2" {
+			t.Fatalf("unexpected response: %+v", out)
+		}
+
+		hErr := Handler{
+			ImportItems: func(map[string]string, ImportItemsRequest) (ImportItemsResponse, error) {
+				return ImportItemsResponse{}, errors.New("corrupt export")
+			},
+		}
+		errResp := decodeABIResponse(t, Dispatch(raw, hErr))
+		if errResp.OK || !strings.Contains(errResp.Error, "corrupt export") {
+			t.Fatalf("got %+v, want corrupt export", errResp)
+		}
+	})
+}
+
 type failingReader struct{}
 
 func (failingReader) Read([]byte) (int, error) {

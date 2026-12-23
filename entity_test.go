@@ -121,3 +121,18 @@ func TestClassifyMediaFieldKeySortTitleIsBuiltin(t *testing.T) {
 		t.Error("ClassifyMediaFieldKey(sorttitle) = nil error, want the typo rejected")
 	}
 }
+
+// TestFieldTypesIncludesDurationAndGeo verifies the expanded FieldTypes
+// vocabulary includes "duration" and "geo" alongside the core field types.
+func TestFieldTypesIncludesDurationAndGeo(t *testing.T) {
+	got := FieldTypes()
+	want := []string{"text", "number", "date", "flag", "url", "duration", "geo"}
+	if len(got) != len(want) {
+		t.Fatalf("FieldTypes() = %v, want %v", got, want)
+	}
+	for i, w := range want {
+		if got[i] != w {
+			t.Errorf("FieldTypes()[%d] = %q, want %q", i, got[i], w)
+		}
+	}
+}

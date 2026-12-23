@@ -808,9 +808,15 @@ func TestValidateBundleScrobbleMatch(t *testing.T) {
 	wantBundleError(t, badSlug, `scrobble match artistConfirm relation "Not-Slug" must be a lowercase slug`)
 }
 
-// TestValidateBundleDuplicateMediaClasses: MediaClasses reject unknown and
-// duplicate entries.
+// TestValidateBundleDuplicateMediaClasses: MediaClasses admit all six known
+// classes and reject unknown and duplicate entries.
 func TestValidateBundleDuplicateMediaClasses(t *testing.T) {
+	validAll := validBundle()
+	validAll.MediaClasses = []string{"video", "audio", "image", "ebook", "comic", "document"}
+	if err := ValidateBundle(validAll); err != nil {
+		t.Fatalf("ValidateBundle rejected valid media classes: %v", err)
+	}
+
 	unknown := validBundle()
 	unknown.MediaClasses = []string{"podcast"}
 	wantBundleError(t, unknown, `unknown media class "podcast"`)
@@ -818,6 +824,36 @@ func TestValidateBundleDuplicateMediaClasses(t *testing.T) {
 	duplicate := validBundle()
 	duplicate.MediaClasses = []string{"video", "video"}
 	wantBundleError(t, duplicate, `duplicate media class "video"`)
+}
+
+// TestValidateBundleDurationAndGeoFields: MediaFields and EntityKinds accept
+// "duration" and "geo" field types, including field filter validation.
+func TestValidateBundleDurationAndGeoFields(t *testing.T) {
+	b := validBundle()
+	b.MediaFields = []FieldSpec{
+		{Name: "runtime-ms", Type: "duration", Label: L("Runtime")},
+		{Name: "location", Type: "geo", Label: L("Location")},
+	}
+	b.EntityKinds = []EntityKind{{
+		Name:      "venue",
+		Archetype: "category",
+		Fields: []FieldSpec{
+			{Name: "typical-set", Type: "duration"},
+			{Name: "coords", Type: "geo"},
+		},
+	}}
+	if err := ValidateBundle(b); err != nil {
+		t.Fatalf("ValidateBundle rejected duration/geo fields: %v", err)
+	}
+	if err := validateFieldFilterValue("duration", map[string]any{"gte": 60000}); err != nil {
+		t.Fatalf("validateFieldFilterValue(duration range): %v", err)
+	}
+	if err := validateFieldFilterValue("geo", "37.7749,-122.4194"); err != nil {
+		t.Fatalf("validateFieldFilterValue(geo): %v", err)
+	}
+	if err := validateFieldFilterValue("geo", map[string]any{"gte": "a"}); err == nil {
+		t.Fatal("validateFieldFilterValue(geo range) = nil, want range rejection")
+	}
 }
 
 // TestValidateBundleEngagementEventKinds: declared engagement event kinds must

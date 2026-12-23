@@ -36,6 +36,8 @@ const (
 	OpLiveLineup           = "live_lineup"
 	OpLiveSchedule         = "live_schedule"
 	OpLiveResolve          = "live_resolve"
+	OpScrobbleSubmit       = "scrobble_submit"
+	OpImportItems          = "import_items"
 
 	// Host RPC method names dispatched through beamfall_host.host_call.
 	MethodLog                       = "log"
@@ -886,4 +888,84 @@ type LiveResolveRequest struct {
 // LiveResolveResponse encodes outputs for OpLiveResolve.
 type LiveResolveResponse struct {
 	Origin LiveOrigin `json:"origin"`
+}
+
+// ScrobbleExternalID mirrors scrobble.ExternalID over the ABI v1 wire format.
+type ScrobbleExternalID struct {
+	Scheme string `json:"scheme"`
+	Value  string `json:"value"`
+}
+
+// ScrobbleMusicMetadata mirrors scrobble.MusicMetadata over the ABI v1 wire format.
+type ScrobbleMusicMetadata struct {
+	Artist      string `json:"artist,omitempty"`
+	Album       string `json:"album,omitempty"`
+	ArtistMBID  string `json:"artistMBID,omitempty"`
+	ReleaseMBID string `json:"releaseMBID,omitempty"`
+}
+
+// ScrobbleWatchedEvent mirrors scrobble.WatchedEvent over the ABI v1 wire format.
+type ScrobbleWatchedEvent struct {
+	ProfileID   string                `json:"profileID,omitempty"`
+	MediaID     string                `json:"mediaID,omitempty"`
+	LibraryID   string                `json:"libraryID,omitempty"`
+	Class       string                `json:"class,omitempty"`
+	TargetHint  string                `json:"targetHint,omitempty"`
+	Title       string                `json:"title,omitempty"`
+	Year        int                   `json:"year,omitempty"`
+	ExternalIDs []ScrobbleExternalID  `json:"externalIDs,omitempty"`
+	Music       ScrobbleMusicMetadata `json:"music,omitempty"`
+	WatchedAt   time.Time             `json:"watchedAt,omitempty"`
+}
+
+// ScrobbleSubmitRequest encodes inputs for OpScrobbleSubmit (matching scrobble.Adapter).
+type ScrobbleSubmitRequest struct {
+	Service      string               `json:"service,omitempty"`
+	Event        ScrobbleWatchedEvent `json:"event"`
+	Identity     ScrobbleExternalID   `json:"identity"`
+	Secret       string               `json:"secret,omitempty"`
+	AccountLabel string               `json:"accountLabel,omitempty"`
+}
+
+// ScrobbleSubmitResponse encodes outputs for OpScrobbleSubmit.
+type ScrobbleSubmitResponse struct {
+	Accepted bool   `json:"accepted"`
+	Message  string `json:"message,omitempty"`
+}
+
+// ImportItemsRequest encodes inputs for OpImportItems (matching ImporterSpec).
+type ImportItemsRequest struct {
+	ImporterID    string   `json:"importerID"`
+	Input         string   `json:"input,omitempty"`
+	Categories    []string `json:"categories,omitempty"`
+	CredentialRef string   `json:"credentialRef,omitempty"`
+	ExportData    []byte   `json:"exportData,omitempty"`
+	ExportBody    string   `json:"exportBody,omitempty"`
+	SourceURL     string   `json:"sourceURL,omitempty"`
+	Conflict      string   `json:"conflict,omitempty"`
+	Cursor        string   `json:"cursor,omitempty"`
+}
+
+// ImportedItem encodes one behavioral-state record emitted by OpImportItems.
+type ImportedItem struct {
+	Category        string            `json:"category"`
+	ExternalIDs     map[string]string `json:"externalIDs,omitempty"`
+	Title           string            `json:"title,omitempty"`
+	Year            int               `json:"year,omitempty"`
+	MediaClass      string            `json:"mediaClass,omitempty"`
+	Watched         *bool             `json:"watched,omitempty"`
+	PositionSeconds float64           `json:"positionSeconds,omitempty"`
+	WatchedAt       *time.Time        `json:"watchedAt,omitempty"`
+	Rating          *float64          `json:"rating,omitempty"`
+	CollectionName  string            `json:"collectionName,omitempty"`
+	CollectionOrder int               `json:"collectionOrder,omitempty"`
+	SubscriptionURL string            `json:"subscriptionURL,omitempty"`
+	Played          *bool             `json:"played,omitempty"`
+}
+
+// ImportItemsResponse encodes outputs for OpImportItems.
+type ImportItemsResponse struct {
+	Items      []ImportedItem `json:"items"`
+	NextCursor string         `json:"nextCursor,omitempty"`
+	Warnings   []string       `json:"warnings,omitempty"`
 }
