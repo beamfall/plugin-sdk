@@ -100,11 +100,17 @@ func evalExpr(expr ExprNode, ctx Context) (string, bool) {
 	val, ok := resolveToken(expr.Token, ctx)
 	if !ok || val == "" {
 		if expr.HasFallback {
-			return expr.Fallback, true
+			return sanitizeTokenSeparators(expr.Fallback), true
 		}
 		return "", false
 	}
-	return val, true
+	return sanitizeTokenSeparators(val), true
+}
+
+func sanitizeTokenSeparators(s string) string {
+	s = strings.ReplaceAll(s, "/", "_")
+	s = strings.ReplaceAll(s, "\\", "_")
+	return s
 }
 
 func resolveToken(tok Token, ctx Context) (string, bool) {

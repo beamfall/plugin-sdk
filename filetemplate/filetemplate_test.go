@@ -150,6 +150,18 @@ func TestRenderAllTokensAndPipes(t *testing.T) {
 			want:     "-Item.mkv",
 			missing:  false,
 		},
+		{
+			name:     "slash in token value does not create directory",
+			template: `{title}.{ext}`,
+			ctx:      filetemplate.Context{Title: "AC/DC", Ext: "flac"},
+			want:     "AC_DC.flac",
+		},
+		{
+			name:     "slash in fallback value does not create directory",
+			template: `{rel.creator.title ?? "A/B"}.{ext}`,
+			ctx:      filetemplate.Context{Ext: "flac"},
+			want:     "A_B.flac",
+		},
 	}
 
 	for _, tc := range cases {
@@ -184,6 +196,8 @@ func TestSanitizeComponentAndPath(t *testing.T) {
 		{name: "windows reserved lowercase with ext", in: "nul.txt", want: "_nul.txt"},
 		{name: "windows reserved COM9", in: "COM9", want: "_COM9"},
 		{name: "windows reserved LPT1", in: "lpt1.mkv", want: "_lpt1.mkv"},
+		{name: "windows reserved COM1 superscript", in: "COM¹.mkv", want: "_COM¹.mkv"},
+		{name: "windows reserved LPT2 superscript", in: "lpt².txt", want: "_lpt².txt"},
 		{name: "windows reserved CON with trailing space before ext", in: "CON .txt", want: "_CON .txt"},
 		{name: "NFC normalization", in: "Cafe\u0301", want: "Caf\u00e9"},
 	}
@@ -212,6 +226,22 @@ func TestSanitizeComponentAndPath(t *testing.T) {
 
 	if gotPath := filetemplate.SanitizePath("/a//b/ /c/"); gotPath != "a/b/c" {
 		t.Fatalf("SanitizePath redundant slashes = %q, want %q", gotPath, "a/b/c")
+	}
+
+	// Long title preserves .mkv extension within 255 bytes.
+	longTmpl, err := filetemplate.Parse("{title}.{ext}")
+	if err != nil {
+		t.Fatalf("Parse longTmpl: %v", err)
+	}
+	longRes := longTmpl.Render(filetemplate.Context{
+		Title: strings.Repeat("a", 300),
+		Ext:   "mkv",
+	})
+	if len(longRes.Path) != 255 {
+		t.Fatalf("longRes.Path len = %d, want 255", len(longRes.Path))
+	}
+	if !strings.HasSuffix(longRes.Path, ".mkv") {
+		t.Fatalf("longRes.Path = %q, expected .mkv suffix preserved", longRes.Path)
 	}
 }
 

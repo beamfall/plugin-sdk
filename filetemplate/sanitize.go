@@ -13,8 +13,10 @@ var windowsReservedNames = map[string]bool{
 	"CON": true, "PRN": true, "AUX": true, "NUL": true,
 	"COM1": true, "COM2": true, "COM3": true, "COM4": true, "COM5": true,
 	"COM6": true, "COM7": true, "COM8": true, "COM9": true,
+	"COM¹": true, "COM²": true, "COM³": true,
 	"LPT1": true, "LPT2": true, "LPT3": true, "LPT4": true, "LPT5": true,
 	"LPT6": true, "LPT7": true, "LPT8": true, "LPT9": true,
+	"LPT¹": true, "LPT²": true, "LPT³": true,
 }
 
 // SanitizePath normalizes and sanitizes a relative template-rendered path
@@ -68,7 +70,7 @@ func SanitizeComponent(s string) string {
 
 	out = neutralizeReserved(out)
 	out = norm.NFC.String(out)
-	out = truncateUTF8Bytes(out, maxComponentBytes)
+	out = truncateComponentPreservingExt(out, maxComponentBytes)
 	out = strings.TrimRight(out, ". ")
 	if out == "" {
 		return ""
@@ -77,6 +79,23 @@ func SanitizeComponent(s string) string {
 		return "_"
 	}
 	return neutralizeReserved(out)
+}
+
+func truncateComponentPreservingExt(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	if dot := strings.LastIndexByte(s, '.'); dot > 0 {
+		ext := s[dot:]
+		if len(ext) < maxBytes && !strings.ContainsRune(ext, ' ') {
+			stem := truncateUTF8Bytes(s[:dot], maxBytes-len(ext))
+			stem = strings.TrimRight(stem, ". ")
+			if stem != "" {
+				return stem + ext
+			}
+		}
+	}
+	return truncateUTF8Bytes(s, maxBytes)
 }
 
 func neutralizeReserved(s string) string {
