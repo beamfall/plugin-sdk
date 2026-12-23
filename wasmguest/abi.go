@@ -31,6 +31,11 @@ const (
 	OpMetadataSearch      = "metadata_search"
 	OpMetadataFetch       = "metadata_fetch"
 	OpWriteSidecar        = "write_sidecar"
+	OpValidateLibrarySetup = "validate_library_setup"
+	OpApplyLibrarySetup    = "apply_library_setup"
+	OpLiveLineup           = "live_lineup"
+	OpLiveSchedule         = "live_schedule"
+	OpLiveResolve          = "live_resolve"
 
 	// Host RPC method names dispatched through beamfall_host.host_call.
 	MethodLog                       = "log"
@@ -68,6 +73,11 @@ const (
 	ParseHintSourceFilename = "filename"
 	ParseHintSourceNFO      = "nfo"
 	ParseHintSourceSidecar  = "sidecar"
+
+	// Closed DirectoryMediaFileCount values for ParseContext.DirectoryMediaFileCount.
+	DirectoryMediaFileCountUnknown  = ""
+	DirectoryMediaFileCountSingle   = "single"
+	DirectoryMediaFileCountMultiple = "multiple"
 
 	// Closed externally writable skip-segment kinds for MarkerWrite.SegmentKind.
 	SegmentKindIntro   = "intro"
@@ -435,16 +445,39 @@ type Candidate struct {
 	Popularity      float64
 }
 
+// ParseContext mirrors sdk.ParseContext over the ABI v1 wire format.
+type ParseContext struct {
+	DirectoryMediaFileCount string `json:"directoryMediaFileCount,omitempty"`
+	FamilyScope             string `json:"familyScope,omitempty"`
+}
+
+// ParsedTextField mirrors sdk.ParsedTextField over the ABI v1 wire format.
+type ParsedTextField struct {
+	Name string `json:"name"`
+	Text string `json:"text"`
+}
+
+// ParsedField mirrors sdk.ParsedField over the ABI v1 wire format.
+// Exactly one of Text and Date carries the value.
+type ParsedField struct {
+	Name string    `json:"name"`
+	Text string    `json:"text,omitempty"`
+	Date time.Time `json:"date,omitempty"`
+}
+
 // ParseFilenameRequest encodes inputs for OpParseFilename.
 type ParseFilenameRequest struct {
-	Path  string     `json:"path"`
-	Probe ParseProbe `json:"probe"`
+	Path    string       `json:"path"`
+	Probe   ParseProbe   `json:"probe"`
+	Context ParseContext `json:"context,omitempty"`
 }
 
 // ParseFilenameResponse encodes outputs for OpParseFilename.
 type ParseFilenameResponse struct {
-	Matched bool        `json:"matched"`
-	Parsed  ParsedMedia `json:"parsed"`
+	Matched          bool              `json:"matched"`
+	Parsed           ParsedMedia       `json:"parsed"`
+	MediaFields      []ParsedTextField `json:"mediaFields,omitempty"`
+	TypedMediaFields []ParsedField     `json:"typedMediaFields,omitempty"`
 }
 
 // ParseFilenameBatchRequest encodes a batch of filename parse inputs for
@@ -728,4 +761,129 @@ type WriteSidecarResponse struct {
 	Format      string `json:"format,omitempty"`
 	Data        []byte `json:"data,omitempty"`
 	Body        string `json:"body,omitempty"`
+}
+
+// LibrarySetupHeader mirrors sdk.LibrarySetupHeader over the ABI v1 wire format.
+type LibrarySetupHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// LibrarySetupValue mirrors sdk.LibrarySetupValue over the ABI v1 wire format.
+type LibrarySetupValue struct {
+	Name    string               `json:"name"`
+	Value   string               `json:"value,omitempty"`
+	Values  []string             `json:"values,omitempty"`
+	Headers []LibrarySetupHeader `json:"headers,omitempty"`
+}
+
+// LibrarySetupInput mirrors sdk.LibrarySetupInput over the ABI v1 wire format.
+type LibrarySetupInput struct {
+	Folders []string            `json:"folders,omitempty"`
+	Values  []LibrarySetupValue `json:"values,omitempty"`
+}
+
+// LibrarySetupRefusal mirrors sdk.LibrarySetupRefusal over the ABI v1 wire format.
+type LibrarySetupRefusal struct {
+	Field string `json:"field"`
+	Index int    `json:"index"`
+	Code  string `json:"code"`
+}
+
+// ValidateLibrarySetupRequest encodes inputs for OpValidateLibrarySetup.
+type ValidateLibrarySetupRequest struct {
+	TypeID string            `json:"typeID"`
+	Input  LibrarySetupInput `json:"input"`
+}
+
+// ValidateLibrarySetupResponse encodes outputs for OpValidateLibrarySetup.
+type ValidateLibrarySetupResponse struct {
+	Refusals []LibrarySetupRefusal `json:"refusals,omitempty"`
+}
+
+// ApplyLibrarySetupRequest encodes inputs for OpApplyLibrarySetup.
+type ApplyLibrarySetupRequest struct {
+	LibraryID string            `json:"libraryID"`
+	TypeID    string            `json:"typeID"`
+	Input     LibrarySetupInput `json:"input"`
+}
+
+// ApplyLibrarySetupResponse encodes outputs for OpApplyLibrarySetup.
+type ApplyLibrarySetupResponse struct {
+	Refused []LibrarySetupRefusal `json:"refused,omitempty"`
+}
+
+// LiveSource mirrors sdk.LiveSource over the ABI v1 wire format.
+type LiveSource struct {
+	Key        string `json:"key"`
+	Number     string `json:"number,omitempty"`
+	Title      string `json:"title"`
+	ArtworkRef string `json:"artworkRef,omitempty"`
+	Locator    string `json:"locator"`
+	MaxTunes   int    `json:"maxTunes,omitempty"`
+}
+
+// LiveLineupRequest encodes inputs for OpLiveLineup.
+type LiveLineupRequest struct {
+	LibraryID string `json:"libraryID,omitempty"`
+}
+
+// LiveLineupResponse encodes outputs for OpLiveLineup.
+type LiveLineupResponse struct {
+	Sources []LiveSource `json:"sources"`
+}
+
+// ScheduleWindow mirrors sdk.ScheduleWindow over the ABI v1 wire format.
+type ScheduleWindow struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+}
+
+// ScheduleSlot mirrors sdk.ScheduleSlot over the ABI v1 wire format.
+type ScheduleSlot struct {
+	SourceKey  string    `json:"sourceKey"`
+	Start      time.Time `json:"start"`
+	End        time.Time `json:"end"`
+	Title      string    `json:"title"`
+	Subtitle   string    `json:"subtitle,omitempty"`
+	Summary    string    `json:"summary,omitempty"`
+	Tags       []string  `json:"tags,omitempty"`
+	ArtworkRef string    `json:"artworkRef,omitempty"`
+	Rating     string    `json:"rating,omitempty"`
+}
+
+// LiveScheduleRequest encodes inputs for OpLiveSchedule.
+type LiveScheduleRequest struct {
+	LibraryID string         `json:"libraryID,omitempty"`
+	Window    ScheduleWindow `json:"window"`
+}
+
+// LiveScheduleResponse encodes outputs for OpLiveSchedule.
+type LiveScheduleResponse struct {
+	Slots []ScheduleSlot `json:"slots"`
+}
+
+// OriginHeader mirrors sdk.OriginHeader over the ABI v1 wire format.
+type OriginHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// LiveOrigin mirrors sdk.LiveOrigin over the ABI v1 wire format.
+type LiveOrigin struct {
+	URL           string         `json:"url,omitempty"`
+	PeerBindingID string         `json:"peerBindingID,omitempty"`
+	RequestTarget string         `json:"requestTarget,omitempty"`
+	Headers       []OriginHeader `json:"headers,omitempty"`
+}
+
+// LiveResolveRequest encodes inputs for OpLiveResolve.
+type LiveResolveRequest struct {
+	LibraryID string `json:"libraryID,omitempty"`
+	Locator   string `json:"locator"`
+}
+
+// LiveResolveResponse encodes outputs for OpLiveResolve.
+type LiveResolveResponse struct {
+	Origin LiveOrigin `json:"origin"`
 }

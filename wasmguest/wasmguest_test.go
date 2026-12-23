@@ -84,6 +84,11 @@ func TestDispatchErrorsAndEnvelopeValidation(t *testing.T) {
 			OpMetadataSearch,
 			OpMetadataFetch,
 			OpWriteSidecar,
+			OpValidateLibrarySetup,
+			OpApplyLibrarySetup,
+			OpLiveLineup,
+			OpLiveSchedule,
+			OpLiveResolve,
 		}
 		for _, op := range ops {
 			raw := makeABIRequest(t, ABIVersion, op, nil, map[string]any{})
@@ -901,6 +906,266 @@ func TestDispatchOperations(t *testing.T) {
 			if r.OK {
 				t.Fatalf("expected failure for write_sidecar/%v", tc)
 			}
+		}
+	})
+}
+
+func TestParseFilenameContextAndMediaFields(t *testing.T) {
+	date := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
+	h := Handler{
+		ParseFilename: func(_ map[string]string, req ParseFilenameRequest) (ParseFilenameResponse, error) {
+			if req.Context.DirectoryMediaFileCount != DirectoryMediaFileCountSingle {
+				t.Fatalf("DirectoryMediaFileCount = %q, want %q", req.Context.DirectoryMediaFileCount, DirectoryMediaFileCountSingle)
+			}
+			if req.Context.FamilyScope != "tv-anime" {
+				t.Fatalf("FamilyScope = %q, want tv-anime", req.Context.FamilyScope)
+			}
+			return ParseFilenameResponse{
+				Matched: true,
+				Parsed:  ParsedMedia{Title: "Sample", Class: "episode"},
+				MediaFields: []ParsedTextField{
+					{Name: "release_group", Text: "Fansub"},
+				},
+				TypedMediaFields: []ParsedField{
+					{Name: "air_date", Date: date},
+					{Name: "edition", Text: "Director's Cut"},
+				},
+			}, nil
+		},
+	}
+
+	raw := makeABIRequest(t, ABIVersion, OpParseFilename, nil, ParseFilenameRequest{
+		Path: "/media/Sample.mkv",
+		Context: ParseContext{
+			DirectoryMediaFileCount: DirectoryMediaFileCountSingle,
+			FamilyScope:             "tv-anime",
+		},
+	})
+	resp := decodeABIResponse(t, Dispatch(raw, h))
+	if !resp.OK {
+		t.Fatalf("unexpected error: %s", resp.Error)
+	}
+	var out ParseFilenameResponse
+	if err := json.Unmarshal(resp.Data, &out); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if !out.Matched || len(out.MediaFields) != 1 || out.MediaFields[0].Text != "Fansub" {
+		t.Fatalf("unexpected MediaFields: %+v", out)
+	}
+	if len(out.TypedMediaFields) != 2 || !out.TypedMediaFields[0].Date.Equal(date) || out.TypedMediaFields[1].Text != "Director's Cut" {
+		t.Fatalf("unexpected TypedMediaFields: %+v", out)
+	}
+}
+
+func TestDispatchLibrarySetupOps(t *testing.T) {
+	t.Run("validate_library_setup", func(t *testing.T) {
+		h := Handler{
+			ValidateLibrarySetup: func(cfg map[string]string, req ValidateLibrarySetupRequest) (ValidateLibrarySetupResponse, error) {
+				if cfg["env"] != "test" || req.TypeID != "iptv" || len(req.Input.Values) != 1 {
+					t.Fatalf("unexpected request: cfg=%v req=%+v", cfg, req)
+				}
+				if req.Input.Values[0].Headers[0].Name != "Authorization" {
+					t.Fatalf("unexpected headers: %+v", req.Input.Values[0].Headers)
+				}
+				return ValidateLibrarySetupResponse{
+					Refusals: []LibrarySetupRefusal{
+						{Field: "playlist", Index: -1, Code: "rejected"},
+					},
+				}, nil
+			},
+		}
+		raw := makeABIRequest(t, ABIVersion, OpValidateLibrarySetup, map[string]string{"env": "test"}, ValidateLibrarySetupRequest{
+			TypeID: "iptv",
+			Input: LibrarySetupInput{
+				Folders: []string{"/tv"},
+				Values: []LibrarySetupValue{
+					{
+						Name:    "playlist",
+						Value:   "https://example.invalid/list.m3u",
+						Values:  []string{"news", "sports"},
+						Headers: []LibrarySetupHeader{{Name: "Authorization", Value: "Bearer tok"}},
+					},
+				},
+			},
+		})
+		resp := decodeABIResponse(t, Dispatch(raw, h))
+		if !resp.OK {
+			t.Fatalf("unexpected error: %s", resp.Error)
+		}
+		var out ValidateLibrarySetupResponse
+		if err := json.Unmarshal(resp.Data, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(out.Refusals) != 1 || out.Refusals[0].Field != "playlist" || out.Refusals[0].Code != "rejected" {
+			t.Fatalf("unexpected refusals: %+v", out.Refusals)
+		}
+
+		// Error propagation and bad payload.
+		hErr := Handler{
+			ValidateLibrarySetup: func(map[string]string, ValidateLibrarySetupRequest) (ValidateLibrarySetupResponse, error) {
+				return ValidateLibrarySetupResponse{}, errors.New("validator failed")
+			},
+		}
+		errResp := decodeABIResponse(t, Dispatch(raw, hErr))
+		if errResp.OK || !strings.Contains(errResp.Error, "validator failed") {
+			t.Fatalf("got %+v, want validator failed", errResp)
+		}
+		badResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpValidateLibrarySetup, nil, nil), h))
+		if badResp.OK {
+			t.Fatal("expected error for null payload")
+		}
+	})
+
+	t.Run("apply_library_setup", func(t *testing.T) {
+		h := Handler{
+			ApplyLibrarySetup: func(_ map[string]string, req ApplyLibrarySetupRequest) (ApplyLibrarySetupResponse, error) {
+				if req.LibraryID != "lib-1" || req.TypeID != "iptv" {
+					t.Fatalf("unexpected request: %+v", req)
+				}
+				return ApplyLibrarySetupResponse{
+					Refused: []LibrarySetupRefusal{
+						{Field: "groups", Index: 1, Code: "rejected"},
+					},
+				}, nil
+			},
+		}
+		raw := makeABIRequest(t, ABIVersion, OpApplyLibrarySetup, nil, ApplyLibrarySetupRequest{
+			LibraryID: "lib-1",
+			TypeID:    "iptv",
+			Input:     LibrarySetupInput{Values: []LibrarySetupValue{{Name: "groups", Values: []string{"news", "bad"}}}},
+		})
+		resp := decodeABIResponse(t, Dispatch(raw, h))
+		if !resp.OK {
+			t.Fatalf("unexpected error: %s", resp.Error)
+		}
+		var out ApplyLibrarySetupResponse
+		if err := json.Unmarshal(resp.Data, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(out.Refused) != 1 || out.Refused[0].Index != 1 {
+			t.Fatalf("unexpected refused: %+v", out.Refused)
+		}
+
+		hErr := Handler{
+			ApplyLibrarySetup: func(map[string]string, ApplyLibrarySetupRequest) (ApplyLibrarySetupResponse, error) {
+				return ApplyLibrarySetupResponse{}, errors.New("apply failed")
+			},
+		}
+		errResp := decodeABIResponse(t, Dispatch(raw, hErr))
+		if errResp.OK || !strings.Contains(errResp.Error, "apply failed") {
+			t.Fatalf("got %+v, want apply failed", errResp)
+		}
+	})
+}
+
+func TestDispatchLiveSourceOps(t *testing.T) {
+	t.Run("live_lineup", func(t *testing.T) {
+		h := Handler{
+			LiveLineup: func(_ map[string]string, req LiveLineupRequest) (LiveLineupResponse, error) {
+				if req.LibraryID != "lib-live" {
+					t.Fatalf("LibraryID = %q, want lib-live", req.LibraryID)
+				}
+				return LiveLineupResponse{
+					Sources: []LiveSource{
+						{Key: "ch-1", Number: "7.1", Title: "Local News", Locator: "loc-1", MaxTunes: 2},
+					},
+				}, nil
+			},
+		}
+		raw := makeABIRequest(t, ABIVersion, OpLiveLineup, nil, LiveLineupRequest{LibraryID: "lib-live"})
+		resp := decodeABIResponse(t, Dispatch(raw, h))
+		if !resp.OK {
+			t.Fatalf("unexpected error: %s", resp.Error)
+		}
+		var out LiveLineupResponse
+		if err := json.Unmarshal(resp.Data, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(out.Sources) != 1 || out.Sources[0].Key != "ch-1" || out.Sources[0].MaxTunes != 2 {
+			t.Fatalf("unexpected lineup: %+v", out.Sources)
+		}
+	})
+
+	t.Run("live_schedule", func(t *testing.T) {
+		from := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
+		to := from.Add(2 * time.Hour)
+		h := Handler{
+			LiveSchedule: func(_ map[string]string, req LiveScheduleRequest) (LiveScheduleResponse, error) {
+				if !req.Window.From.Equal(from) || !req.Window.To.Equal(to) {
+					t.Fatalf("unexpected window: %+v", req.Window)
+				}
+				return LiveScheduleResponse{
+					Slots: []ScheduleSlot{
+						{
+							SourceKey: "ch-1",
+							Start:     from,
+							End:       to,
+							Title:     "Noon Report",
+							Tags:      []string{"news"},
+							Rating:    "TV-G",
+						},
+					},
+				}, nil
+			},
+		}
+		raw := makeABIRequest(t, ABIVersion, OpLiveSchedule, nil, LiveScheduleRequest{
+			LibraryID: "lib-live",
+			Window:    ScheduleWindow{From: from, To: to},
+		})
+		resp := decodeABIResponse(t, Dispatch(raw, h))
+		if !resp.OK {
+			t.Fatalf("unexpected error: %s", resp.Error)
+		}
+		var out LiveScheduleResponse
+		if err := json.Unmarshal(resp.Data, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if len(out.Slots) != 1 || out.Slots[0].Title != "Noon Report" || out.Slots[0].Rating != "TV-G" {
+			t.Fatalf("unexpected schedule: %+v", out.Slots)
+		}
+	})
+
+	t.Run("live_resolve", func(t *testing.T) {
+		h := Handler{
+			LiveResolve: func(_ map[string]string, req LiveResolveRequest) (LiveResolveResponse, error) {
+				if req.Locator == "bound" {
+					return LiveResolveResponse{
+						Origin: LiveOrigin{
+							PeerBindingID: "abcdefghijklmnopqrstuv",
+							RequestTarget: "/stream/7.1",
+							Headers:       []OriginHeader{{Name: "User-Agent", Value: "Beamfall"}},
+						},
+					}, nil
+				}
+				return LiveResolveResponse{
+					Origin: LiveOrigin{
+						URL:     "https://origin.example.invalid/live.m3u8",
+						Headers: []OriginHeader{{Name: "Authorization", Value: "Bearer secret"}},
+					},
+				}, nil
+			},
+		}
+		raw := makeABIRequest(t, ABIVersion, OpLiveResolve, nil, LiveResolveRequest{LibraryID: "lib-live", Locator: "bound"})
+		resp := decodeABIResponse(t, Dispatch(raw, h))
+		if !resp.OK {
+			t.Fatalf("unexpected error: %s", resp.Error)
+		}
+		var out LiveResolveResponse
+		if err := json.Unmarshal(resp.Data, &out); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		if out.Origin.PeerBindingID != "abcdefghijklmnopqrstuv" || out.Origin.RequestTarget != "/stream/7.1" || len(out.Origin.Headers) != 1 {
+			t.Fatalf("unexpected bound origin: %+v", out.Origin)
+		}
+
+		hErr := Handler{
+			LiveResolve: func(map[string]string, LiveResolveRequest) (LiveResolveResponse, error) {
+				return LiveResolveResponse{}, errors.New("unknown locator")
+			},
+		}
+		errResp := decodeABIResponse(t, Dispatch(raw, hErr))
+		if errResp.OK || !strings.Contains(errResp.Error, "unknown locator") {
+			t.Fatalf("got %+v, want unknown locator", errResp)
 		}
 	})
 }
