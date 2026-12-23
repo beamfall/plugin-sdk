@@ -46,7 +46,7 @@ for predicate comparisons and scalar mappings.
 A plugin is its own Go module. Require the SDK by tag:
 
 ```sh
-go get github.com/beamfall/plugin-sdk@v0.7.1
+go get github.com/beamfall/plugin-sdk@v0.7.14
 ```
 
 Declare a `Bundle` and implement the scan seam. This is a complete plugin for home video clips
@@ -140,7 +140,7 @@ four progressive execution tiers, all sharing the same `Bundle` contract:
    surfaces, and declarative scrapers.
 2. **Portable WASM `.bfp` addon** (`runtime: "wasm-wasi-v1"`, `abiVersion: 1`): a `.bfp` ZIP
    containing `plugin.wasm` running in an in-process `wazero` WASI sandbox over the
-   [`wasmguest`](docs/reference/wasmguest.md) ABI and `beamfall_host` RPC bridge.
+   [`wasmguest/abiv1`](docs/reference/wasmguest.md#package-abiv1) ABI and `beamfall_host` RPC bridge.
 3. **OS-sandboxed integration worker** (UDS protocol v2): a dedicated OS-confined native process
    for long-lived background daemons, local media/inference tools, and high-throughput bridges.
 4. **Compiled-in first-party domain plugin**: a Go module (`github.com/beamfall/plugin-*`)

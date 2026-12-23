@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.7.14
+
+- Module patch: `const Version` stays `"0.7.1"`. Existing `wasmguest`
+  callbacks and helpers translate to Core's ABI v1 envelopes. New guests
+  can import `wasmguest/abiv1` for canonical wire types (CORE-5046).
+- Flat child listings support bounded pagination using `PageSize` and `{offset}`.
+- Scraper paths can test the root object before selecting artwork. Importers
+  can carry an exact aggregate `ScrobbleRecord.PlayCount`; zero means one play.
+- Parse hints and scraper lookup templates accept `isbn` and `asin`.
+- Includes the additional guest operations, parser context, media classes
+  and field types from #37.
+
 ## v0.7.10
 
 - Module patch: `const Version` stays `"0.7.1"`; the changes are additive and

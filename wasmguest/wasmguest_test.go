@@ -44,7 +44,7 @@ func makeABIRequest(t *testing.T, version int, op string, cfg map[string]string,
 
 func TestDispatchErrorsAndEnvelopeValidation(t *testing.T) {
 	t.Run("invalid request JSON", func(t *testing.T) {
-		resp := decodeABIResponse(t, Dispatch([]byte("{not-json"), Handler{}))
+		resp := decodeABIResponse(t, WireDispatch([]byte("{not-json"), WireHandler{}))
 		if resp.OK || !strings.Contains(resp.Error, "decode request") {
 			t.Fatalf("got %+v, want decode request error", resp)
 		}
@@ -52,7 +52,7 @@ func TestDispatchErrorsAndEnvelopeValidation(t *testing.T) {
 
 	t.Run("abi version mismatch", func(t *testing.T) {
 		raw := makeABIRequest(t, 99, OpParseFilename, nil, ParseFilenameRequest{Path: "/a.mkv"})
-		resp := decodeABIResponse(t, Dispatch(raw, Handler{}))
+		resp := decodeABIResponse(t, WireDispatch(raw, WireHandler{}))
 		if resp.OK || !strings.Contains(resp.Error, "unsupported abiVersion 99") {
 			t.Fatalf("got %+v, want abiVersion error", resp)
 		}
@@ -60,7 +60,7 @@ func TestDispatchErrorsAndEnvelopeValidation(t *testing.T) {
 
 	t.Run("unknown operation", func(t *testing.T) {
 		raw := makeABIRequest(t, ABIVersion, "unknown_op", nil, map[string]string{})
-		resp := decodeABIResponse(t, Dispatch(raw, Handler{}))
+		resp := decodeABIResponse(t, WireDispatch(raw, WireHandler{}))
 		if resp.OK || !strings.Contains(resp.Error, "unsupported operation") {
 			t.Fatalf("got %+v, want unsupported operation error", resp)
 		}
@@ -92,7 +92,7 @@ func TestDispatchErrorsAndEnvelopeValidation(t *testing.T) {
 		}
 		for _, op := range ops {
 			raw := makeABIRequest(t, ABIVersion, op, nil, map[string]any{})
-			resp := decodeABIResponse(t, Dispatch(raw, Handler{}))
+			resp := decodeABIResponse(t, WireDispatch(raw, WireHandler{}))
 			if resp.OK || !strings.Contains(resp.Error, "unsupported operation") {
 				t.Fatalf("op %s: got %+v, want unsupported error", op, resp)
 			}
@@ -100,19 +100,19 @@ func TestDispatchErrorsAndEnvelopeValidation(t *testing.T) {
 	})
 
 	t.Run("malformed payload JSON and empty error message", func(t *testing.T) {
-		h := Handler{
+		h := WireHandler{
 			RunAction: func(map[string]string, RunActionRequest) (RunActionResponse, error) {
 				return RunActionResponse{}, errors.New("")
 			},
 		}
 		badPayload := []byte(`{"abiVersion":1,"operation":"run_action","payload":"not-an-object"}`)
-		resp := decodeABIResponse(t, Dispatch(badPayload, h))
+		resp := decodeABIResponse(t, WireDispatch(badPayload, h))
 		if resp.OK || !strings.Contains(resp.Error, "decode run_action payload") {
 			t.Fatalf("got %+v, want decode payload error", resp)
 		}
 
 		emptyErrReq := makeABIRequest(t, ABIVersion, OpRunAction, nil, RunActionRequest{ActionID: "x"})
-		emptyResp := decodeABIResponse(t, Dispatch(emptyErrReq, h))
+		emptyResp := decodeABIResponse(t, WireDispatch(emptyErrReq, h))
 		if emptyResp.OK || emptyResp.Error != "unknown error" {
 			t.Fatalf("got %+v, want unknown error fallback", emptyResp)
 		}
@@ -121,7 +121,7 @@ func TestDispatchErrorsAndEnvelopeValidation(t *testing.T) {
 
 func TestDispatchOperations(t *testing.T) {
 	t.Run("parse_filename success and errors", func(t *testing.T) {
-		h := Handler{
+		h := WireHandler{
 			ParseFilename: func(cfg map[string]string, req ParseFilenameRequest) (ParseFilenameResponse, error) {
 				if req.Path == "/fail.mkv" {
 					return ParseFilenameResponse{}, errors.New("parse boom")
@@ -148,7 +148,7 @@ func TestDispatchOperations(t *testing.T) {
 				Tags:            map[string]string{"language": "en"},
 			},
 		})
-		resp := decodeABIResponse(t, Dispatch(raw, h))
+		resp := decodeABIResponse(t, WireDispatch(raw, h))
 		if !resp.OK {
 			t.Fatalf("unexpected error: %s", resp.Error)
 		}
@@ -160,13 +160,13 @@ func TestDispatchOperations(t *testing.T) {
 			t.Fatalf("unexpected ParseFilename output: %+v", out)
 		}
 
-		errResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpParseFilename, nil, ParseFilenameRequest{Path: "/fail.mkv"}), h))
+		errResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpParseFilename, nil, ParseFilenameRequest{Path: "/fail.mkv"}), h))
 		if errResp.OK || errResp.Error != "parse boom" {
 			t.Fatalf("got %+v, want parse boom", errResp)
 		}
 
 		badPayload := makeABIRequest(t, ABIVersion, OpParseFilename, nil, nil)
-		badResp := decodeABIResponse(t, Dispatch(badPayload, h))
+		badResp := decodeABIResponse(t, WireDispatch(badPayload, h))
 		if badResp.OK || !strings.Contains(badResp.Error, "decode parse_filename payload") {
 			t.Fatalf("got %+v, want payload decode error", badResp)
 		}
@@ -179,33 +179,33 @@ func TestDispatchOperations(t *testing.T) {
 				{Path: "/b.mkv"},
 			},
 		}
-		directHandler := Handler{
-			ParseFilenameBatch: func(_ map[string]string, req ParseFilenameBatchRequest) (ParseFilenameBatchResponse, error) {
+		directHandler := WireHandler{
+			ParseFilenameBatch: func(_ map[string]string, req ParseFilenameBatchRequest) (WireParseFilenameBatchResponse, error) {
 				if len(req.Items) != 2 {
-					return ParseFilenameBatchResponse{}, errors.New("unexpected count")
+					return WireParseFilenameBatchResponse{}, errors.New("unexpected count")
 				}
-				return ParseFilenameBatchResponse{
-					Items: []ParseFilenameResponse{
+				return WireParseFilenameBatchResponse{
+					Results: []ParseFilenameResponse{
 						{Matched: true, Parsed: ParsedMedia{Title: "A"}},
 						{Matched: false},
 					},
 				}, nil
 			},
 		}
-		resp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, batchReq), directHandler))
+		resp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, batchReq), directHandler))
 		if !resp.OK {
 			t.Fatalf("unexpected error: %s", resp.Error)
 		}
-		var batchOut ParseFilenameBatchResponse
+		var batchOut WireParseFilenameBatchResponse
 		if err := json.Unmarshal(resp.Data, &batchOut); err != nil {
 			t.Fatal(err)
 		}
-		if len(batchOut.Items) != 2 || !batchOut.Items[0].Matched || batchOut.Items[0].Parsed.Title != "A" {
+		if len(batchOut.Results) != 2 || !batchOut.Results[0].Matched || batchOut.Results[0].Parsed.Title != "A" {
 			t.Fatalf("unexpected batchOut: %+v", batchOut)
 		}
 
 		// Fallback to single ParseFilename handler when ParseFilenameBatch is nil.
-		fallbackHandler := Handler{
+		fallbackHandler := WireHandler{
 			ParseFilename: func(_ map[string]string, req ParseFilenameRequest) (ParseFilenameResponse, error) {
 				if req.Path == "/bad.mkv" {
 					return ParseFilenameResponse{}, errors.New("item failed")
@@ -213,44 +213,44 @@ func TestDispatchOperations(t *testing.T) {
 				return ParseFilenameResponse{Matched: true, Parsed: ParsedMedia{Title: req.Path}}, nil
 			},
 		}
-		fbResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, batchReq), fallbackHandler))
+		fbResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, batchReq), fallbackHandler))
 		if !fbResp.OK {
 			t.Fatalf("unexpected fallback error: %s", fbResp.Error)
 		}
-		var fbOut ParseFilenameBatchResponse
+		var fbOut WireParseFilenameBatchResponse
 		if err := json.Unmarshal(fbResp.Data, &fbOut); err != nil {
 			t.Fatal(err)
 		}
-		if len(fbOut.Items) != 2 || fbOut.Items[1].Parsed.Title != "/b.mkv" {
+		if len(fbOut.Results) != 2 || fbOut.Results[1].Parsed.Title != "/b.mkv" {
 			t.Fatalf("unexpected fallback batchOut: %+v", fbOut)
 		}
 
-		fbErr := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, ParseFilenameBatchRequest{
+		fbErr := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, ParseFilenameBatchRequest{
 			Items: []ParseFilenameRequest{{Path: "/bad.mkv"}},
 		}), fallbackHandler))
 		if fbErr.OK || fbErr.Error != "item failed" {
 			t.Fatalf("got %+v, want item failed", fbErr)
 		}
 
-		directErrHandler := Handler{
-			ParseFilenameBatch: func(map[string]string, ParseFilenameBatchRequest) (ParseFilenameBatchResponse, error) {
-				return ParseFilenameBatchResponse{}, errors.New("batch parse boom")
+		directErrHandler := WireHandler{
+			ParseFilenameBatch: func(map[string]string, ParseFilenameBatchRequest) (WireParseFilenameBatchResponse, error) {
+				return WireParseFilenameBatchResponse{}, errors.New("batch parse boom")
 			},
 		}
-		directErrResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, batchReq), directErrHandler))
+		directErrResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, batchReq), directErrHandler))
 		if directErrResp.OK || directErrResp.Error != "batch parse boom" {
 			t.Fatalf("got %+v, want batch parse boom", directErrResp)
 		}
 
-		badPayloadResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, nil), directHandler))
+		badPayloadResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, nil), directHandler))
 		if badPayloadResp.OK {
 			t.Fatalf("expected decode error for nil payload")
 		}
 	})
 
 	t.Run("score_candidate and score_candidate_batch", func(t *testing.T) {
-		scoreHandler := Handler{
-			ScoreCandidate: func(_ map[string]string, req ScoreCandidateRequest) (ScoreCandidateResponse, error) {
+		scoreHandler := WireHandler{
+			ScoreCandidate: func(_ map[string]string, req WireScoreCandidateRequest) (ScoreCandidateResponse, error) {
 				switch req.Candidate.ID {
 				case "err":
 					return ScoreCandidateResponse{}, errors.New("score boom")
@@ -263,8 +263,8 @@ func TestDispatchOperations(t *testing.T) {
 			},
 		}
 
-		okResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpScoreCandidate, nil, ScoreCandidateRequest{
-			Candidate: Candidate{ID: "c1", Title: "Horizon", Year: 2024},
+		okResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidate, nil, WireScoreCandidateRequest{
+			Candidate: WireCandidate{ID: "c1", Title: "Horizon", Year: 2024},
 			Parsed:    ParsedMedia{Title: "Horizon", Year: 2024},
 		}), scoreHandler))
 		if !okResp.OK {
@@ -279,8 +279,8 @@ func TestDispatchOperations(t *testing.T) {
 		}
 
 		for _, badID := range []string{"err", "nan", "inf"} {
-			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpScoreCandidate, nil, ScoreCandidateRequest{
-				Candidate: Candidate{ID: badID},
+			r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidate, nil, WireScoreCandidateRequest{
+				Candidate: WireCandidate{ID: badID},
 			}), scoreHandler))
 			if r.OK {
 				t.Fatalf("candidate %s should fail", badID)
@@ -288,27 +288,27 @@ func TestDispatchOperations(t *testing.T) {
 		}
 
 		// Batch fallback
-		batchReq := ScoreCandidateBatchRequest{
-			Items: []ScoreCandidateRequest{
-				{Candidate: Candidate{ID: "c1"}},
-				{Candidate: Candidate{ID: "c2"}},
+		batchReq := WireScoreCandidateBatchRequest{
+			Items: []WireScoreCandidateRequest{
+				{Candidate: WireCandidate{ID: "c1"}},
+				{Candidate: WireCandidate{ID: "c2"}},
 			},
 		}
-		fbBatch := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, batchReq), scoreHandler))
+		fbBatch := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, batchReq), scoreHandler))
 		if !fbBatch.OK {
 			t.Fatalf("unexpected batch fallback error: %s", fbBatch.Error)
 		}
-		var sbOut ScoreCandidateBatchResponse
+		var sbOut WireScoreCandidateBatchResponse
 		if err := json.Unmarshal(fbBatch.Data, &sbOut); err != nil {
 			t.Fatal(err)
 		}
-		if len(sbOut.Items) != 2 || sbOut.Items[0].Score != 0.92 {
+		if len(sbOut.Scores) != 2 || sbOut.Scores[0] != 0.92 {
 			t.Fatalf("unexpected ScoreCandidateBatchResponse: %+v", sbOut)
 		}
 
 		for _, badID := range []string{"err", "nan"} {
-			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, ScoreCandidateBatchRequest{
-				Items: []ScoreCandidateRequest{{Candidate: Candidate{ID: badID}}},
+			r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, WireScoreCandidateBatchRequest{
+				Items: []WireScoreCandidateRequest{{Candidate: WireCandidate{ID: badID}}},
 			}), scoreHandler))
 			if r.OK {
 				t.Fatalf("batch fallback %s should fail", badID)
@@ -316,42 +316,42 @@ func TestDispatchOperations(t *testing.T) {
 		}
 
 		// Direct batch handler
-		directBatch := Handler{
-			ScoreCandidateBatch: func(_ map[string]string, req ScoreCandidateBatchRequest) (ScoreCandidateBatchResponse, error) {
+		directBatch := WireHandler{
+			ScoreCandidateBatch: func(_ map[string]string, req WireScoreCandidateBatchRequest) (WireScoreCandidateBatchResponse, error) {
 				if len(req.Items) > 0 && req.Items[0].Candidate.ID == "err" {
-					return ScoreCandidateBatchResponse{}, errors.New("direct batch boom")
+					return WireScoreCandidateBatchResponse{}, errors.New("direct batch boom")
 				}
 				if len(req.Items) > 0 && req.Items[0].Candidate.ID == "nan" {
-					return ScoreCandidateBatchResponse{Items: []ScoreCandidateResponse{{Score: math.NaN()}}}, nil
+					return WireScoreCandidateBatchResponse{Scores: []float64{math.NaN()}}, nil
 				}
-				return ScoreCandidateBatchResponse{Items: []ScoreCandidateResponse{{Score: 0.75}}}, nil
+				return WireScoreCandidateBatchResponse{Scores: []float64{0.75}}, nil
 			},
 		}
-		dbOK := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, ScoreCandidateBatchRequest{
-			Items: []ScoreCandidateRequest{{Candidate: Candidate{ID: "ok"}}},
+		dbOK := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, WireScoreCandidateBatchRequest{
+			Items: []WireScoreCandidateRequest{{Candidate: WireCandidate{ID: "ok"}}},
 		}), directBatch))
 		if !dbOK.OK {
 			t.Fatalf("unexpected direct batch error: %s", dbOK.Error)
 		}
 		for _, badID := range []string{"err", "nan"} {
-			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, ScoreCandidateBatchRequest{
-				Items: []ScoreCandidateRequest{{Candidate: Candidate{ID: badID}}},
+			r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, WireScoreCandidateBatchRequest{
+				Items: []WireScoreCandidateRequest{{Candidate: WireCandidate{ID: badID}}},
 			}), directBatch))
 			if r.OK {
 				t.Fatalf("direct batch %s should fail", badID)
 			}
 		}
 
-		if r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpScoreCandidate, nil, nil), scoreHandler)); r.OK {
+		if r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidate, nil, nil), scoreHandler)); r.OK {
 			t.Fatal("expected decode error for nil score payload")
 		}
-		if r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, nil), directBatch)); r.OK {
+		if r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, nil), directBatch)); r.OK {
 			t.Fatal("expected decode error for nil score batch payload")
 		}
 	})
 
 	t.Run("run_action and format_webhook", func(t *testing.T) {
-		h := Handler{
+		h := WireHandler{
 			RunAction: func(cfg map[string]string, req RunActionRequest) (RunActionResponse, error) {
 				if req.ActionID == "fail" {
 					return RunActionResponse{}, errors.New("action boom")
@@ -373,7 +373,7 @@ func TestDispatchOperations(t *testing.T) {
 			},
 		}
 
-		actResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpRunAction, map[string]string{"mode": "fast"}, RunActionRequest{
+		actResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpRunAction, map[string]string{"mode": "fast"}, RunActionRequest{
 			ActionID: "sync",
 			Inputs:   map[string]string{"target": "library-1"},
 		}), h))
@@ -387,14 +387,14 @@ func TestDispatchOperations(t *testing.T) {
 		if actOut.Summary != "synced library-1" || actOut.Outputs["mode"] != "fast" {
 			t.Fatalf("unexpected action out: %+v", actOut)
 		}
-		if r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpRunAction, nil, RunActionRequest{ActionID: "fail"}), h)); r.OK {
+		if r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpRunAction, nil, RunActionRequest{ActionID: "fail"}), h)); r.OK {
 			t.Fatal("expected run_action error")
 		}
-		if r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpRunAction, nil, nil), h)); r.OK {
+		if r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpRunAction, nil, nil), h)); r.OK {
 			t.Fatal("expected decode error for nil run_action payload")
 		}
 
-		whResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpFormatWebhook, nil, FormatWebhookRequest{
+		whResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpFormatWebhook, nil, FormatWebhookRequest{
 			Event:   "media.added",
 			Title:   "New Item",
 			Summary: "Added",
@@ -409,17 +409,17 @@ func TestDispatchOperations(t *testing.T) {
 		if whOut.Headers["X-Addon"] != "ok" || !strings.Contains(whOut.Body, "media.added") {
 			t.Fatalf("unexpected webhook out: %+v", whOut)
 		}
-		if r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpFormatWebhook, nil, FormatWebhookRequest{Event: "fail"}), h)); r.OK {
+		if r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpFormatWebhook, nil, FormatWebhookRequest{Event: "fail"}), h)); r.OK {
 			t.Fatal("expected format_webhook error")
 		}
-		if r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpFormatWebhook, nil, nil), h)); r.OK {
+		if r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpFormatWebhook, nil, nil), h)); r.OK {
 			t.Fatal("expected decode error for nil format_webhook payload")
 		}
 	})
 
 	t.Run("surface_query, surface_action, and handle_extension", func(t *testing.T) {
 		count := 3
-		h := Handler{
+		h := WireHandler{
 			QuerySurface: func(_ map[string]string, req SurfaceQueryRequest) (SurfaceQueryResponse, error) {
 				if req.SurfaceID == "fail" {
 					return SurfaceQueryResponse{}, errors.New("surface query boom")
@@ -458,17 +458,18 @@ func TestDispatchOperations(t *testing.T) {
 					Item:    &SurfaceItem{ID: "item-1", Title: "Item 1"},
 				}, nil
 			},
-			HandleExtension: func(_ map[string]string, req HandleExtensionRequest) (HandleExtensionResponse, error) {
-				if req.Operation == "fail" {
-					return HandleExtensionResponse{}, errors.New("ext boom")
+			HandleExtension: func(_ map[string]string, req WireHandleExtensionRequest) (WireHandleExtensionResponse, error) {
+				if req.Interface == "fail" {
+					return WireHandleExtensionResponse{}, errors.New("ext boom")
 				}
-				return HandleExtensionResponse{
-					Payload: json.RawMessage(`{"handled":"` + req.ExtensionPointID + `"}`),
+				return WireHandleExtensionResponse{
+					OK:     true,
+					Output: json.RawMessage(`{"handled":"` + req.ExtensionPointID + `"}`),
 				}, nil
 			},
 		}
 
-		sqResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpSurfaceQuery, nil, SurfaceQueryRequest{
+		sqResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpSurfaceQuery, nil, SurfaceQueryRequest{
 			SurfaceID: "search",
 			Query:     "horizon",
 			MediaID:   "media-42",
@@ -487,7 +488,7 @@ func TestDispatchOperations(t *testing.T) {
 		}
 
 		var gotQueryMediaID, gotQueryEntityID, gotActionMediaID, gotActionEntityID string
-		ctxSurfaceHandler := Handler{
+		ctxSurfaceHandler := WireHandler{
 			QuerySurface: func(_ map[string]string, req SurfaceQueryRequest) (SurfaceQueryResponse, error) {
 				gotQueryMediaID, gotQueryEntityID = req.MediaID, req.EntityID
 				return SurfaceQueryResponse{Title: "Detail Panel", Items: []SurfaceItem{{ID: "i1", Title: req.MediaID}}}, nil
@@ -497,7 +498,7 @@ func TestDispatchOperations(t *testing.T) {
 				return SurfaceActionResponse{OK: true, Message: req.EntityID}, nil
 			},
 		}
-		if r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpSurfaceQuery, nil, SurfaceQueryRequest{
+		if r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpSurfaceQuery, nil, SurfaceQueryRequest{
 			SurfaceID: "detail-panel",
 			MediaID:   "m-99",
 			EntityID:  "e-12",
@@ -505,7 +506,7 @@ func TestDispatchOperations(t *testing.T) {
 		}), ctxSurfaceHandler)); !r.OK || gotQueryMediaID != "m-99" || gotQueryEntityID != "e-12" {
 			t.Fatalf("contextual surface_query = %+v, media=%q entity=%q", r, gotQueryMediaID, gotQueryEntityID)
 		}
-		if r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpSurfaceAction, nil, SurfaceActionRequest{
+		if r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpSurfaceAction, nil, SurfaceActionRequest{
 			SurfaceID: "detail-panel",
 			ActionID:  "refresh-item",
 			MediaID:   "m-99",
@@ -515,7 +516,7 @@ func TestDispatchOperations(t *testing.T) {
 			t.Fatalf("contextual surface_action = %+v, media=%q entity=%q", r, gotActionMediaID, gotActionEntityID)
 		}
 
-		saResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpSurfaceAction, nil, SurfaceActionRequest{
+		saResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpSurfaceAction, nil, SurfaceActionRequest{
 			SurfaceID: "search",
 			ActionID:  "pin",
 			Payload:   json.RawMessage(`{"id":"item-1"}`),
@@ -535,21 +536,22 @@ func TestDispatchOperations(t *testing.T) {
 			t.Fatalf("unexpected SurfaceActionResponse: %+v", saOut)
 		}
 
-		exResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpHandleExtension, nil, HandleExtensionRequest{
+		exResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpHandleExtension, nil, WireHandleExtensionRequest{
 			ParentPluginID:   "parent-plugin",
 			ExtensionPointID: "metadata-slot",
-			Operation:        "enrich",
-			Payload:          json.RawMessage(`{"id":"42"}`),
+			Interface:        "enrich",
+			InterfaceVersion: "1.0.0",
+			Input:            json.RawMessage(`{"id":"42"}`),
 		}), h))
 		if !exResp.OK {
 			t.Fatalf("unexpected handle_extension error: %s", exResp.Error)
 		}
-		var exOut HandleExtensionResponse
+		var exOut WireHandleExtensionResponse
 		if err := json.Unmarshal(exResp.Data, &exOut); err != nil {
 			t.Fatal(err)
 		}
-		if string(exOut.Payload) != `{"handled":"metadata-slot"}` {
-			t.Fatalf("unexpected HandleExtensionResponse: %s", string(exOut.Payload))
+		if !exOut.OK || string(exOut.Output) != `{"handled":"metadata-slot"}` {
+			t.Fatalf("unexpected HandleExtensionResponse: %+v", exOut)
 		}
 
 		for _, tc := range []struct {
@@ -560,10 +562,10 @@ func TestDispatchOperations(t *testing.T) {
 			{OpSurfaceQuery, nil},
 			{OpSurfaceAction, SurfaceActionRequest{ActionID: "fail"}},
 			{OpSurfaceAction, nil},
-			{OpHandleExtension, HandleExtensionRequest{Operation: "fail"}},
+			{OpHandleExtension, WireHandleExtensionRequest{Interface: "fail"}},
 			{OpHandleExtension, nil},
 		} {
-			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
+			r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
 			if r.OK {
 				t.Fatalf("expected failure for %s/%v", tc.op, tc.payload)
 			}
@@ -571,114 +573,108 @@ func TestDispatchOperations(t *testing.T) {
 	})
 
 	t.Run("subtitle_search and subtitle_download", func(t *testing.T) {
-		h := Handler{
-			SubtitleSearch: func(_ map[string]string, req SubtitleSearchRequest) (SubtitleSearchResponse, error) {
+		h := WireHandler{
+			SubtitleSearch: func(_ map[string]string, req WireSubtitleSearchRequest) (WireSubtitleSearchResponse, error) {
 				switch req.Title {
 				case "fail":
-					return SubtitleSearchResponse{}, errors.New("subtitle search boom")
+					return WireSubtitleSearchResponse{}, errors.New("subtitle search boom")
 				case "nan":
-					return SubtitleSearchResponse{Results: []SubtitleResult{{FileID: "f1", Language: "en", Score: math.NaN()}}}, nil
+					return WireSubtitleSearchResponse{Results: []SubtitleSearchResult{{FileID: "f1", Language: "en", Rating: math.NaN()}}}, nil
 				case "inf":
-					return SubtitleSearchResponse{Results: []SubtitleResult{{FileID: "f1", Language: "en", Score: math.Inf(1)}}}, nil
+					return WireSubtitleSearchResponse{Results: []SubtitleSearchResult{{FileID: "f1", Language: "en", Rating: math.Inf(1)}}}, nil
 				}
-				return SubtitleSearchResponse{
-					Results: []SubtitleResult{{
-						FileID:          "sub-123",
-						Language:        req.Languages[0],
-						Format:          "srt",
-						Name:            "Horizon.en.srt",
-						Uploader:        "captions-bot",
-						DownloadCount:   42,
-						HashMatched:     req.OSHash != "",
-						HearingImpaired: false,
-						Forced:          false,
-						Score:           0.98,
+				return WireSubtitleSearchResponse{
+					Results: []SubtitleSearchResult{{
+						FileID:    "sub-123",
+						Language:  req.Languages[0],
+						Release:   "Horizon.en.srt",
+						Rating:    0.98,
+						Downloads: 42,
+						HashMatch: req.OSHash != "",
+						SDH:       false,
+						Forced:    false,
 					}},
 				}, nil
 			},
-			SubtitleDownload: func(_ map[string]string, req SubtitleDownloadRequest) (SubtitleDownloadResponse, error) {
+			SubtitleDownload: func(_ map[string]string, req WireSubtitleDownloadRequest) (WireSubtitleDownloadResponse, error) {
 				switch req.FileID {
 				case "fail":
-					return SubtitleDownloadResponse{}, errors.New("subtitle download boom")
+					return WireSubtitleDownloadResponse{}, errors.New("subtitle download boom")
 				case "sub-bytes":
-					return SubtitleDownloadResponse{
-						ContentType: "application/x-subrip",
-						Format:      "srt",
-						Language:    "en",
-						Data:        []byte("1\n00:00:01,000 --> 00:00:02,000\nHello\n"),
+					return WireSubtitleDownloadResponse{
+						ContentBase64: "MQowMDowMDowMSwwMDAgLS0+IDAwOjAwOjAyLDAwMApIZWxsbwo=",
+						Format:        "srt",
 					}, nil
 				}
-				return SubtitleDownloadResponse{
-					ContentType: "text/vtt",
-					Format:      "vtt",
-					Language:    "en",
-					Body:        "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n",
+				return WireSubtitleDownloadResponse{
+					Content: "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHello\n",
+					Format:  "vtt",
 				}, nil
 			},
 		}
 
-		sResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpSubtitleSearch, nil, SubtitleSearchRequest{
+		sResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpSubtitleSearch, nil, WireSubtitleSearchRequest{
 			OSHash:    "8e245d9679d31e12",
 			ByteSize:  734003200,
 			Title:     "Horizon",
 			Year:      2024,
-			Sequence:  "1",
+			Sequence:  1,
 			Index:     2,
 			Languages: []string{"en", "es"},
 		}), h))
 		if !sResp.OK {
 			t.Fatalf("unexpected subtitle_search error: %s", sResp.Error)
 		}
-		var sOut SubtitleSearchResponse
+		var sOut WireSubtitleSearchResponse
 		if err := json.Unmarshal(sResp.Data, &sOut); err != nil {
 			t.Fatal(err)
 		}
-		if len(sOut.Results) != 1 || sOut.Results[0].FileID != "sub-123" || !sOut.Results[0].HashMatched || sOut.Results[0].Score != 0.98 {
+		if len(sOut.Results) != 1 || sOut.Results[0].FileID != "sub-123" || !sOut.Results[0].HashMatch || sOut.Results[0].Rating != 0.98 {
 			t.Fatalf("unexpected SubtitleSearchResponse: %+v", sOut)
 		}
 
-		// Download as UTF-8 Body
-		dBodyResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpSubtitleDownload, nil, SubtitleDownloadRequest{
+		// Download as UTF-8 Content
+		dBodyResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpSubtitleDownload, nil, WireSubtitleDownloadRequest{
 			FileID: "sub-123",
 		}), h))
 		if !dBodyResp.OK {
 			t.Fatalf("unexpected subtitle_download error: %s", dBodyResp.Error)
 		}
-		var dBodyOut SubtitleDownloadResponse
+		var dBodyOut WireSubtitleDownloadResponse
 		if err := json.Unmarshal(dBodyResp.Data, &dBodyOut); err != nil {
 			t.Fatal(err)
 		}
-		if dBodyOut.ContentType != "text/vtt" || !strings.Contains(dBodyOut.Body, "WEBVTT") {
-			t.Fatalf("unexpected SubtitleDownloadResponse (body): %+v", dBodyOut)
+		if dBodyOut.Format != "vtt" || !strings.Contains(dBodyOut.Content, "WEBVTT") {
+			t.Fatalf("unexpected WireSubtitleDownloadResponse (content): %+v", dBodyOut)
 		}
 
-		// Download as raw Data bytes
-		dBytesResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpSubtitleDownload, nil, SubtitleDownloadRequest{
+		// Download as ContentBase64
+		dBytesResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpSubtitleDownload, nil, WireSubtitleDownloadRequest{
 			FileID: "sub-bytes",
 		}), h))
 		if !dBytesResp.OK {
 			t.Fatalf("unexpected subtitle_download bytes error: %s", dBytesResp.Error)
 		}
-		var dBytesOut SubtitleDownloadResponse
+		var dBytesOut WireSubtitleDownloadResponse
 		if err := json.Unmarshal(dBytesResp.Data, &dBytesOut); err != nil {
 			t.Fatal(err)
 		}
-		if dBytesOut.ContentType != "application/x-subrip" || !strings.Contains(string(dBytesOut.Data), "Hello") {
-			t.Fatalf("unexpected SubtitleDownloadResponse (bytes): %+v", dBytesOut)
+		if dBytesOut.Format != "srt" || dBytesOut.ContentBase64 == "" {
+			t.Fatalf("unexpected WireSubtitleDownloadResponse (base64): %+v", dBytesOut)
 		}
 
 		for _, tc := range []struct {
 			op      string
 			payload any
 		}{
-			{OpSubtitleSearch, SubtitleSearchRequest{Title: "fail"}},
-			{OpSubtitleSearch, SubtitleSearchRequest{Title: "nan"}},
-			{OpSubtitleSearch, SubtitleSearchRequest{Title: "inf"}},
+			{OpSubtitleSearch, WireSubtitleSearchRequest{Title: "fail"}},
+			{OpSubtitleSearch, WireSubtitleSearchRequest{Title: "nan"}},
+			{OpSubtitleSearch, WireSubtitleSearchRequest{Title: "inf"}},
 			{OpSubtitleSearch, nil},
-			{OpSubtitleDownload, SubtitleDownloadRequest{FileID: "fail"}},
+			{OpSubtitleDownload, WireSubtitleDownloadRequest{FileID: "fail"}},
 			{OpSubtitleDownload, nil},
 		} {
-			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
+			r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
 			if r.OK {
 				t.Fatalf("expected failure for %s/%v", tc.op, tc.payload)
 			}
@@ -687,65 +683,61 @@ func TestDispatchOperations(t *testing.T) {
 
 	t.Run("run_scheduled_task and on_event", func(t *testing.T) {
 		ts := time.Date(2026, 12, 7, 15, 30, 0, 0, time.UTC)
-		h := Handler{
-			RunScheduledTask: func(cfg map[string]string, req ScheduledTaskRequest) (ScheduledTaskResponse, error) {
-				if req.TaskID == "fail" {
-					return ScheduledTaskResponse{}, errors.New("task boom")
+		h := WireHandler{
+			RunScheduledTask: func(cfg map[string]string, req RunScheduledTaskRequest) (RunScheduledTaskResponse, error) {
+				if req.ScheduleID == "fail" {
+					return RunScheduledTaskResponse{}, errors.New("task boom")
 				}
-				return ScheduledTaskResponse{
-					Summary:        "built collections for " + req.TaskID,
+				return RunScheduledTaskResponse{
+					OK:             true,
+					Summary:        "built collections for " + req.ScheduleID,
 					ItemsProcessed: 18,
-					Outputs:        map[string]any{"manual": req.Manual, "mode": cfg["mode"]},
 				}, nil
 			},
-			OnEvent: func(_ map[string]string, req EventRequest) (EventResponse, error) {
-				if req.EventKind == "fail" {
-					return EventResponse{}, errors.New("event boom")
+			OnEvent: func(_ map[string]string, req WireEventRequest) (WireEventResponse, error) {
+				if req.Event == "fail" {
+					return WireEventResponse{}, errors.New("event boom")
 				}
-				return EventResponse{
-					Handled: req.Watched && req.ExternalIDs["tmdb"] == "550",
-					Summary: "scrobbled " + req.Title,
+				return WireEventResponse{
+					OK:      true,
+					Handled: req.ProfileID == "prof-1" && req.Payload["tmdb"] == "550",
+					Summary: "scrobbled " + req.MediaID,
 				}, nil
 			},
 		}
 
-		tResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpRunScheduledTask, map[string]string{"mode": "nightly"}, ScheduledTaskRequest{
-			TaskID:      "auto-collections",
-			ScheduledAt: ts,
-			Manual:      true,
+		tResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpRunScheduledTask, map[string]string{"mode": "nightly"}, RunScheduledTaskRequest{
+			ScheduleID:  "auto-collections",
+			TriggeredAt: ts,
+			Payload:     json.RawMessage(`{"manual":true}`),
 		}), h))
 		if !tResp.OK {
 			t.Fatalf("unexpected run_scheduled_task error: %s", tResp.Error)
 		}
-		var tOut ScheduledTaskResponse
+		var tOut RunScheduledTaskResponse
 		if err := json.Unmarshal(tResp.Data, &tOut); err != nil {
 			t.Fatal(err)
 		}
-		if tOut.ItemsProcessed != 18 || tOut.Outputs["mode"] != "nightly" || tOut.Outputs["manual"] != true {
-			t.Fatalf("unexpected ScheduledTaskResponse: %+v", tOut)
+		if !tOut.OK || tOut.ItemsProcessed != 18 || tOut.Summary != "built collections for auto-collections" {
+			t.Fatalf("unexpected RunScheduledTaskResponse: %+v", tOut)
 		}
 
-		eResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpOnEvent, nil, EventRequest{
-			EventKind:       "media.watched",
-			MediaID:         "m-550",
-			LibraryID:       "lib-films",
-			ProfileID:       "prof-1",
-			Title:           "Horizon",
-			Year:            2024,
-			PositionSeconds: 5400,
-			DurationSeconds: 5400,
-			Watched:         true,
-			ExternalIDs:     map[string]string{"tmdb": "550"},
-			OccurredAt:      ts,
+		eResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpOnEvent, nil, WireEventRequest{
+			Event:      "playback.watched",
+			OccurredAt: ts,
+			MediaID:    "m-550",
+			LibraryID:  "lib-films",
+			ProfileID:  "prof-1",
+			Payload:    map[string]any{"tmdb": "550", "watched": true},
 		}), h))
 		if !eResp.OK {
 			t.Fatalf("unexpected on_event error: %s", eResp.Error)
 		}
-		var eOut EventResponse
+		var eOut WireEventResponse
 		if err := json.Unmarshal(eResp.Data, &eOut); err != nil {
 			t.Fatal(err)
 		}
-		if !eOut.Handled || eOut.Summary != "scrobbled Horizon" {
+		if !eOut.OK || !eOut.Handled || eOut.Summary != "scrobbled m-550" {
 			t.Fatalf("unexpected EventResponse: %+v", eOut)
 		}
 
@@ -753,12 +745,12 @@ func TestDispatchOperations(t *testing.T) {
 			op      string
 			payload any
 		}{
-			{OpRunScheduledTask, ScheduledTaskRequest{TaskID: "fail"}},
+			{OpRunScheduledTask, RunScheduledTaskRequest{ScheduleID: "fail"}},
 			{OpRunScheduledTask, nil},
-			{OpOnEvent, EventRequest{EventKind: "fail"}},
+			{OpOnEvent, WireEventRequest{Event: "fail"}},
 			{OpOnEvent, nil},
 		} {
-			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
+			r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
 			if r.OK {
 				t.Fatalf("expected failure for %s/%v", tc.op, tc.payload)
 			}
@@ -766,83 +758,81 @@ func TestDispatchOperations(t *testing.T) {
 	})
 
 	t.Run("metadata_search and metadata_fetch", func(t *testing.T) {
-		h := Handler{
-			MetadataSearch: func(_ map[string]string, req MetadataSearchRequest) (MetadataSearchResponse, error) {
+		h := WireHandler{
+			MetadataSearch: func(_ map[string]string, req WireMetadataSearchRequest) (WireMetadataSearchResponse, error) {
 				switch req.Query {
 				case "fail":
-					return MetadataSearchResponse{}, errors.New("meta search boom")
+					return WireMetadataSearchResponse{}, errors.New("meta search boom")
 				case "nan":
-					return MetadataSearchResponse{Candidates: []MetadataCandidate{{ExternalID: "x", Title: "X", Confidence: math.NaN()}}}, nil
+					return WireMetadataSearchResponse{Candidates: []WireMetadataCandidate{{ExternalID: "x", Title: "X", Score: math.NaN()}}}, nil
 				case "inf":
-					return MetadataSearchResponse{Candidates: []MetadataCandidate{{ExternalID: "x", Title: "X", Confidence: math.Inf(-1)}}}, nil
+					return WireMetadataSearchResponse{Candidates: []WireMetadataCandidate{{ExternalID: "x", Title: "X", Score: math.Inf(-1)}}}, nil
 				}
-				return MetadataSearchResponse{
-					Candidates: []MetadataCandidate{{
-						ExternalID:  "ext-900",
-						Title:       req.Query,
-						Year:        req.Year,
-						Summary:     "Matched summary",
-						MediaClass:  req.MediaClass,
-						ArtworkURL:  "https://art.example.test/900.jpg",
-						Confidence:  0.95,
-						ExternalIDs: map[string]string{"ext": "900"},
+				return WireMetadataSearchResponse{
+					Candidates: []WireMetadataCandidate{{
+						ExternalID: "ext-900",
+						Scheme:     "tmdb",
+						Title:      req.Query,
+						Year:       req.Year,
+						Summary:    "Matched summary",
+						ImageURL:   "https://art.example.test/900.jpg",
+						Score:      0.95,
+						Fields:     map[string]any{"mediaClass": req.MediaClass},
 					}},
 				}, nil
 			},
-			MetadataFetch: func(_ map[string]string, req MetadataFetchRequest) (MetadataFetchResponse, error) {
+			MetadataFetch: func(_ map[string]string, req WireMetadataFetchRequest) (WireMetadataFetchResponse, error) {
 				if req.ExternalID == "fail" {
-					return MetadataFetchResponse{}, errors.New("meta fetch boom")
+					return WireMetadataFetchResponse{}, errors.New("meta fetch boom")
 				}
-				return MetadataFetchResponse{
+				return WireMetadataFetchResponse{
+					ExternalID:  req.ExternalID,
 					Title:       "Horizon",
 					Year:        2024,
 					Summary:     "Detailed synopsis in " + req.Locale,
-					Fields:      map[string]any{"studio": "Example Pictures", "rating": 8.4},
+					ImageURL:    "https://art.example.test/900-primary.jpg",
 					ExternalIDs: map[string]string{"ext": req.ExternalID},
-					Artwork: []MetadataArtwork{{
-						Slot:     "primary",
-						URL:      "https://art.example.test/900-primary.jpg",
-						Language: req.Locale,
-						Width:    1000,
-						Height:   1500,
-					}},
+					Fields: []CatalogMetadataField{
+						{Name: "studio", Type: "text", Text: "Example Pictures"},
+						{Name: "rating", Type: "number", Number: 8.4},
+					},
+					Tags: []string{"sci-fi"},
 				}, nil
 			},
 		}
 
-		msResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpMetadataSearch, nil, MetadataSearchRequest{
+		msResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpMetadataSearch, nil, WireMetadataSearchRequest{
 			Query:       "Horizon",
 			Year:        2024,
 			MediaClass:  "video",
-			Sequence:    "1",
-			Index:       1,
 			ExternalIDs: map[string]string{"ext": "900"},
-			Locale:      "en",
+			Limit:       10,
 		}), h))
 		if !msResp.OK {
 			t.Fatalf("unexpected metadata_search error: %s", msResp.Error)
 		}
-		var msOut MetadataSearchResponse
+		var msOut WireMetadataSearchResponse
 		if err := json.Unmarshal(msResp.Data, &msOut); err != nil {
 			t.Fatal(err)
 		}
-		if len(msOut.Candidates) != 1 || msOut.Candidates[0].ExternalID != "ext-900" || msOut.Candidates[0].Confidence != 0.95 {
+		if len(msOut.Candidates) != 1 || msOut.Candidates[0].ExternalID != "ext-900" || msOut.Candidates[0].Score != 0.95 {
 			t.Fatalf("unexpected MetadataSearchResponse: %+v", msOut)
 		}
 
-		mfResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpMetadataFetch, nil, MetadataFetchRequest{
+		mfResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpMetadataFetch, nil, WireMetadataFetchRequest{
 			ExternalID: "ext-900",
-			MediaClass: "video",
+			Scheme:     "tmdb",
+			MediaID:    "m-900",
 			Locale:     "en",
 		}), h))
 		if !mfResp.OK {
 			t.Fatalf("unexpected metadata_fetch error: %s", mfResp.Error)
 		}
-		var mfOut MetadataFetchResponse
+		var mfOut WireMetadataFetchResponse
 		if err := json.Unmarshal(mfResp.Data, &mfOut); err != nil {
 			t.Fatal(err)
 		}
-		if mfOut.Title != "Horizon" || len(mfOut.Artwork) != 1 || mfOut.Artwork[0].Slot != "primary" || mfOut.Fields["studio"] != "Example Pictures" {
+		if mfOut.Title != "Horizon" || len(mfOut.Fields) != 2 || mfOut.Fields[0].Text != "Example Pictures" || len(mfOut.Tags) != 1 {
 			t.Fatalf("unexpected MetadataFetchResponse: %+v", mfOut)
 		}
 
@@ -850,14 +840,14 @@ func TestDispatchOperations(t *testing.T) {
 			op      string
 			payload any
 		}{
-			{OpMetadataSearch, MetadataSearchRequest{Query: "fail"}},
-			{OpMetadataSearch, MetadataSearchRequest{Query: "nan"}},
-			{OpMetadataSearch, MetadataSearchRequest{Query: "inf"}},
+			{OpMetadataSearch, WireMetadataSearchRequest{Query: "fail"}},
+			{OpMetadataSearch, WireMetadataSearchRequest{Query: "nan"}},
+			{OpMetadataSearch, WireMetadataSearchRequest{Query: "inf"}},
 			{OpMetadataSearch, nil},
-			{OpMetadataFetch, MetadataFetchRequest{ExternalID: "fail"}},
+			{OpMetadataFetch, WireMetadataFetchRequest{ExternalID: "fail"}},
 			{OpMetadataFetch, nil},
 		} {
-			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
+			r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
 			if r.OK {
 				t.Fatalf("expected failure for %s/%v", tc.op, tc.payload)
 			}
@@ -865,7 +855,7 @@ func TestDispatchOperations(t *testing.T) {
 	})
 
 	t.Run("write_sidecar", func(t *testing.T) {
-		h := Handler{
+		h := WireHandler{
 			WriteSidecar: func(_ map[string]string, req WriteSidecarRequest) (WriteSidecarResponse, error) {
 				if req.MediaID == "fail" {
 					return WriteSidecarResponse{}, errors.New("write sidecar failed")
@@ -879,7 +869,7 @@ func TestDispatchOperations(t *testing.T) {
 			},
 		}
 
-		wsResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpWriteSidecar, nil, WriteSidecarRequest{
+		wsResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpWriteSidecar, nil, WriteSidecarRequest{
 			MediaID:    "m-1",
 			MediaClass: "video",
 			Format:     "nfo",
@@ -902,7 +892,7 @@ func TestDispatchOperations(t *testing.T) {
 			WriteSidecarRequest{MediaID: "fail"},
 			nil,
 		} {
-			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpWriteSidecar, nil, tc), h))
+			r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpWriteSidecar, nil, tc), h))
 			if r.OK {
 				t.Fatalf("expected failure for write_sidecar/%v", tc)
 			}
@@ -912,7 +902,7 @@ func TestDispatchOperations(t *testing.T) {
 
 func TestParseFilenameContextAndMediaFields(t *testing.T) {
 	date := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
-	h := Handler{
+	h := WireHandler{
 		ParseFilename: func(_ map[string]string, req ParseFilenameRequest) (ParseFilenameResponse, error) {
 			if req.Context.DirectoryMediaFileCount != DirectoryMediaFileCountSingle {
 				t.Fatalf("DirectoryMediaFileCount = %q, want %q", req.Context.DirectoryMediaFileCount, DirectoryMediaFileCountSingle)
@@ -941,7 +931,7 @@ func TestParseFilenameContextAndMediaFields(t *testing.T) {
 			FamilyScope:             "tv-anime",
 		},
 	})
-	resp := decodeABIResponse(t, Dispatch(raw, h))
+	resp := decodeABIResponse(t, WireDispatch(raw, h))
 	if !resp.OK {
 		t.Fatalf("unexpected error: %s", resp.Error)
 	}
@@ -959,7 +949,7 @@ func TestParseFilenameContextAndMediaFields(t *testing.T) {
 
 func TestDispatchLibrarySetupOps(t *testing.T) {
 	t.Run("validate_library_setup", func(t *testing.T) {
-		h := Handler{
+		h := WireHandler{
 			ValidateLibrarySetup: func(cfg map[string]string, req ValidateLibrarySetupRequest) (ValidateLibrarySetupResponse, error) {
 				if cfg["env"] != "test" || req.TypeID != "iptv" || len(req.Input.Values) != 1 {
 					t.Fatalf("unexpected request: cfg=%v req=%+v", cfg, req)
@@ -988,7 +978,7 @@ func TestDispatchLibrarySetupOps(t *testing.T) {
 				},
 			},
 		})
-		resp := decodeABIResponse(t, Dispatch(raw, h))
+		resp := decodeABIResponse(t, WireDispatch(raw, h))
 		if !resp.OK {
 			t.Fatalf("unexpected error: %s", resp.Error)
 		}
@@ -1001,23 +991,23 @@ func TestDispatchLibrarySetupOps(t *testing.T) {
 		}
 
 		// Error propagation and bad payload.
-		hErr := Handler{
+		hErr := WireHandler{
 			ValidateLibrarySetup: func(map[string]string, ValidateLibrarySetupRequest) (ValidateLibrarySetupResponse, error) {
 				return ValidateLibrarySetupResponse{}, errors.New("validator failed")
 			},
 		}
-		errResp := decodeABIResponse(t, Dispatch(raw, hErr))
+		errResp := decodeABIResponse(t, WireDispatch(raw, hErr))
 		if errResp.OK || !strings.Contains(errResp.Error, "validator failed") {
 			t.Fatalf("got %+v, want validator failed", errResp)
 		}
-		badResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpValidateLibrarySetup, nil, nil), h))
+		badResp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpValidateLibrarySetup, nil, nil), h))
 		if badResp.OK {
 			t.Fatal("expected error for null payload")
 		}
 	})
 
 	t.Run("apply_library_setup", func(t *testing.T) {
-		h := Handler{
+		h := WireHandler{
 			ApplyLibrarySetup: func(_ map[string]string, req ApplyLibrarySetupRequest) (ApplyLibrarySetupResponse, error) {
 				if req.LibraryID != "lib-1" || req.TypeID != "iptv" {
 					t.Fatalf("unexpected request: %+v", req)
@@ -1034,7 +1024,7 @@ func TestDispatchLibrarySetupOps(t *testing.T) {
 			TypeID:    "iptv",
 			Input:     LibrarySetupInput{Values: []LibrarySetupValue{{Name: "groups", Values: []string{"news", "bad"}}}},
 		})
-		resp := decodeABIResponse(t, Dispatch(raw, h))
+		resp := decodeABIResponse(t, WireDispatch(raw, h))
 		if !resp.OK {
 			t.Fatalf("unexpected error: %s", resp.Error)
 		}
@@ -1046,12 +1036,12 @@ func TestDispatchLibrarySetupOps(t *testing.T) {
 			t.Fatalf("unexpected refused: %+v", out.Refused)
 		}
 
-		hErr := Handler{
+		hErr := WireHandler{
 			ApplyLibrarySetup: func(map[string]string, ApplyLibrarySetupRequest) (ApplyLibrarySetupResponse, error) {
 				return ApplyLibrarySetupResponse{}, errors.New("apply failed")
 			},
 		}
-		errResp := decodeABIResponse(t, Dispatch(raw, hErr))
+		errResp := decodeABIResponse(t, WireDispatch(raw, hErr))
 		if errResp.OK || !strings.Contains(errResp.Error, "apply failed") {
 			t.Fatalf("got %+v, want apply failed", errResp)
 		}
@@ -1060,7 +1050,7 @@ func TestDispatchLibrarySetupOps(t *testing.T) {
 
 func TestDispatchLiveSourceOps(t *testing.T) {
 	t.Run("live_lineup", func(t *testing.T) {
-		h := Handler{
+		h := WireHandler{
 			LiveLineup: func(_ map[string]string, req LiveLineupRequest) (LiveLineupResponse, error) {
 				if req.LibraryID != "lib-live" {
 					t.Fatalf("LibraryID = %q, want lib-live", req.LibraryID)
@@ -1073,7 +1063,7 @@ func TestDispatchLiveSourceOps(t *testing.T) {
 			},
 		}
 		raw := makeABIRequest(t, ABIVersion, OpLiveLineup, nil, LiveLineupRequest{LibraryID: "lib-live"})
-		resp := decodeABIResponse(t, Dispatch(raw, h))
+		resp := decodeABIResponse(t, WireDispatch(raw, h))
 		if !resp.OK {
 			t.Fatalf("unexpected error: %s", resp.Error)
 		}
@@ -1089,7 +1079,7 @@ func TestDispatchLiveSourceOps(t *testing.T) {
 	t.Run("live_schedule", func(t *testing.T) {
 		from := time.Date(2026, 4, 1, 12, 0, 0, 0, time.UTC)
 		to := from.Add(2 * time.Hour)
-		h := Handler{
+		h := WireHandler{
 			LiveSchedule: func(_ map[string]string, req LiveScheduleRequest) (LiveScheduleResponse, error) {
 				if !req.Window.From.Equal(from) || !req.Window.To.Equal(to) {
 					t.Fatalf("unexpected window: %+v", req.Window)
@@ -1112,7 +1102,7 @@ func TestDispatchLiveSourceOps(t *testing.T) {
 			LibraryID: "lib-live",
 			Window:    ScheduleWindow{From: from, To: to},
 		})
-		resp := decodeABIResponse(t, Dispatch(raw, h))
+		resp := decodeABIResponse(t, WireDispatch(raw, h))
 		if !resp.OK {
 			t.Fatalf("unexpected error: %s", resp.Error)
 		}
@@ -1126,7 +1116,7 @@ func TestDispatchLiveSourceOps(t *testing.T) {
 	})
 
 	t.Run("live_resolve", func(t *testing.T) {
-		h := Handler{
+		h := WireHandler{
 			LiveResolve: func(_ map[string]string, req LiveResolveRequest) (LiveResolveResponse, error) {
 				if req.Locator == "bound" {
 					return LiveResolveResponse{
@@ -1146,7 +1136,7 @@ func TestDispatchLiveSourceOps(t *testing.T) {
 			},
 		}
 		raw := makeABIRequest(t, ABIVersion, OpLiveResolve, nil, LiveResolveRequest{LibraryID: "lib-live", Locator: "bound"})
-		resp := decodeABIResponse(t, Dispatch(raw, h))
+		resp := decodeABIResponse(t, WireDispatch(raw, h))
 		if !resp.OK {
 			t.Fatalf("unexpected error: %s", resp.Error)
 		}
@@ -1158,12 +1148,12 @@ func TestDispatchLiveSourceOps(t *testing.T) {
 			t.Fatalf("unexpected bound origin: %+v", out.Origin)
 		}
 
-		hErr := Handler{
+		hErr := WireHandler{
 			LiveResolve: func(map[string]string, LiveResolveRequest) (LiveResolveResponse, error) {
 				return LiveResolveResponse{}, errors.New("unknown locator")
 			},
 		}
-		errResp := decodeABIResponse(t, Dispatch(raw, hErr))
+		errResp := decodeABIResponse(t, WireDispatch(raw, hErr))
 		if errResp.OK || !strings.Contains(errResp.Error, "unknown locator") {
 			t.Fatalf("got %+v, want unknown locator", errResp)
 		}
@@ -1194,12 +1184,12 @@ func TestDispatchScrobbleAndImportOps(t *testing.T) {
 			AccountLabel: "alice",
 		})
 
-		unhandled := decodeABIResponse(t, Dispatch(raw, Handler{}))
+		unhandled := decodeABIResponse(t, WireDispatch(raw, WireHandler{}))
 		if unhandled.OK || !strings.Contains(unhandled.Error, "unsupported operation") {
 			t.Fatalf("unset handler = %+v, want unsupported operation", unhandled)
 		}
 
-		h := Handler{
+		h := WireHandler{
 			ScrobbleSubmit: func(cfg map[string]string, req ScrobbleSubmitRequest) (ScrobbleSubmitResponse, error) {
 				if cfg["env"] != "prod" {
 					t.Fatalf("cfg = %+v, want env=prod", cfg)
@@ -1210,9 +1200,9 @@ func TestDispatchScrobbleAndImportOps(t *testing.T) {
 				return ScrobbleSubmitResponse{Accepted: true, Message: "scrobbled"}, nil
 			},
 		}
-		resp := decodeABIResponse(t, Dispatch(raw, h))
+		resp := decodeABIResponse(t, WireDispatch(raw, h))
 		if !resp.OK {
-			t.Fatalf("Dispatch failed: %+v", resp)
+			t.Fatalf("WireDispatch failed: %+v", resp)
 		}
 		var out ScrobbleSubmitResponse
 		if err := json.Unmarshal(resp.Data, &out); err != nil {
@@ -1222,12 +1212,12 @@ func TestDispatchScrobbleAndImportOps(t *testing.T) {
 			t.Fatalf("unexpected response: %+v", out)
 		}
 
-		hErr := Handler{
+		hErr := WireHandler{
 			ScrobbleSubmit: func(map[string]string, ScrobbleSubmitRequest) (ScrobbleSubmitResponse, error) {
 				return ScrobbleSubmitResponse{}, errors.New("upstream 429")
 			},
 		}
-		errResp := decodeABIResponse(t, Dispatch(raw, hErr))
+		errResp := decodeABIResponse(t, WireDispatch(raw, hErr))
 		if errResp.OK || !strings.Contains(errResp.Error, "upstream 429") {
 			t.Fatalf("got %+v, want upstream 429", errResp)
 		}
@@ -1243,14 +1233,14 @@ func TestDispatchScrobbleAndImportOps(t *testing.T) {
 			Cursor:     "page-1",
 		})
 
-		unhandled := decodeABIResponse(t, Dispatch(raw, Handler{}))
+		unhandled := decodeABIResponse(t, WireDispatch(raw, WireHandler{}))
 		if unhandled.OK || !strings.Contains(unhandled.Error, "unsupported operation") {
 			t.Fatalf("unset handler = %+v, want unsupported operation", unhandled)
 		}
 
 		watched := true
 		rating := 9.0
-		h := Handler{
+		h := WireHandler{
 			ImportItems: func(cfg map[string]string, req ImportItemsRequest) (ImportItemsResponse, error) {
 				if cfg["mode"] != "dry" {
 					t.Fatalf("cfg = %+v, want mode=dry", cfg)
@@ -1282,9 +1272,9 @@ func TestDispatchScrobbleAndImportOps(t *testing.T) {
 				}, nil
 			},
 		}
-		resp := decodeABIResponse(t, Dispatch(raw, h))
+		resp := decodeABIResponse(t, WireDispatch(raw, h))
 		if !resp.OK {
-			t.Fatalf("Dispatch failed: %+v", resp)
+			t.Fatalf("WireDispatch failed: %+v", resp)
 		}
 		var out ImportItemsResponse
 		if err := json.Unmarshal(resp.Data, &out); err != nil {
@@ -1300,12 +1290,12 @@ func TestDispatchScrobbleAndImportOps(t *testing.T) {
 			t.Fatalf("unexpected response: %+v", out)
 		}
 
-		hErr := Handler{
+		hErr := WireHandler{
 			ImportItems: func(map[string]string, ImportItemsRequest) (ImportItemsResponse, error) {
 				return ImportItemsResponse{}, errors.New("corrupt export")
 			},
 		}
-		errResp := decodeABIResponse(t, Dispatch(raw, hErr))
+		errResp := decodeABIResponse(t, WireDispatch(raw, hErr))
 		if errResp.OK || !strings.Contains(errResp.Error, "corrupt export") {
 			t.Fatalf("got %+v, want corrupt export", errResp)
 		}
@@ -1319,7 +1309,7 @@ func (failingReader) Read([]byte) (int, error) {
 }
 
 func TestRunIOAndRun(t *testing.T) {
-	h := Handler{
+	h := WireHandler{
 		RunAction: func(_ map[string]string, req RunActionRequest) (RunActionResponse, error) {
 			return RunActionResponse{Summary: "ok:" + req.ActionID}, nil
 		},
@@ -1355,7 +1345,7 @@ func TestRunIOAndRun(t *testing.T) {
 		t.Fatalf("got %+v, want exceeds error", overResp)
 	}
 
-	// Exercise Run(h) with redirected stdio pipes.
+	// Exercise WireRun(h) with redirected stdio pipes.
 	origIn, origOut := os.Stdin, os.Stdout
 	rIn, wIn, err := os.Pipe()
 	if err != nil {
@@ -1377,7 +1367,7 @@ func TestRunIOAndRun(t *testing.T) {
 	}
 	_ = wIn.Close()
 
-	Run(h)
+	WireRun(h)
 	_ = wOut.Close()
 
 	var pipedOut bytes.Buffer
@@ -1389,6 +1379,6 @@ func TestRunIOAndRun(t *testing.T) {
 
 	runResp := decodeABIResponse(t, pipedOut.Bytes())
 	if !runResp.OK {
-		t.Fatalf("Run response = %+v, want OK", runResp)
+		t.Fatalf("WireRun response = %+v, want OK", runResp)
 	}
 }

@@ -30,7 +30,7 @@ type ParsedMedia struct {
 	// ProviderIDs carries external identification IDs the parser found in
 	// file-local evidence — a `{tmdb-123}` folder tag, an NFO `<uniqueid>`, a
 	// sidecar — keyed by provider name from the closed ProviderIDVocabulary:
-	// "tmdb", "imdb", "tvdb", "anidb", and "musicbrainz-<entity>" (any
+	// "tmdb", "imdb", "tvdb", "anidb", "isbn", "asin", and "musicbrainz-<entity>" (any
 	// lowercase entity suffix, e.g. "musicbrainz-release"). Values are the
 	// provider's own ID text, verbatim. Nil means no hint was carried (the
 	// legacy shape). Core treats a carried ID as an identification Parse Hint:
@@ -132,7 +132,9 @@ func ValidParseHintSource(s ParseHintSource) bool {
 	return slices.Contains(parseHintSources, string(s))
 }
 
-var providerIDVocabulary = []string{"tmdb", "imdb", "tvdb", "anidb", "musicbrainz-<entity>"}
+const musicBrainzTemplate = "musicbrainz-<entity>"
+
+var providerIDVocabulary = []string{"tmdb", "imdb", "tvdb", "anidb", "isbn", "asin", musicBrainzTemplate}
 
 // ProviderIDVocabulary returns the closed ProviderIDs key vocabulary. The
 // "musicbrainz-<entity>" entry is a template: any key of the form
@@ -141,7 +143,7 @@ func ProviderIDVocabulary() []string { return copySlice(providerIDVocabulary) }
 
 // ValidProviderIDKey reports whether key is a legal ProviderIDs provider name.
 func ValidProviderIDKey(key string) bool {
-	if slices.Contains(providerIDVocabulary[:4], key) {
+	if key != musicBrainzTemplate && slices.Contains(providerIDVocabulary, key) {
 		return true
 	}
 	entity, ok := strings.CutPrefix(key, "musicbrainz-")

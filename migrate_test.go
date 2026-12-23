@@ -11,6 +11,28 @@ import (
 	"testing"
 )
 
+func TestScrobbleRecordPlayCount(t *testing.T) {
+	for _, count := range []int{0, 1, 37, -1} {
+		record := ScrobbleRecord{Present: true, Artist: "Artist", Track: "Track", PlayCount: count}
+		data, err := json.Marshal(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(data, &fields); err != nil {
+			t.Fatal(err)
+		}
+		value, present := fields["PlayCount"]
+		if present != (count != 0) || present && string(value) != strconv.Itoa(count) {
+			t.Errorf("count %d: %s", count, data)
+		}
+		var got ScrobbleRecord
+		if err := json.Unmarshal(data, &got); err != nil || got != record {
+			t.Errorf("round trip %s: %+v, %v", data, got, err)
+		}
+	}
+}
+
 type smartCollectionMigrationSource struct {
 	items []ForeignItem
 }

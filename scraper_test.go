@@ -337,6 +337,8 @@ func TestValidateBundleLookupByIDTemplate(t *testing.T) {
 	declared.Scrapers[0].LookupByIDTemplate = map[string]string{
 		"tmdb": "/movie/{id}",
 		"imdb": "/find/{id}?external_source=imdb_id",
+		"isbn": "/books/isbn/{id}",
+		"asin": "/books/asin/{id}",
 	}
 	if err := ValidateBundle(declared); err != nil {
 		t.Fatalf("bundle with LookupByIDTemplate rejected: %v", err)

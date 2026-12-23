@@ -23,12 +23,12 @@ releases (such as `v0.5.1` and `v0.7.1`), released source MUST match the release
 tag it ships under, and a release tag is never moved or recreated; each such
 release sets `Version` to the next unused semver before it is tagged.
 
-**Additive module patches (`v0.7.2`–`v0.7.13`):** Because `compatibility/matrix.json`
+**Additive module patches (`v0.7.2`–`v0.7.14`):** Because `compatibility/matrix.json`
 and `sdktest.RunBundleConformance` evaluate every plugin's `SDKFloor`/`SDKCeiling`
 against `bundle.go` `const Version`, bumping `const Version` on strictly additive
 patches would force every first-party plugin to raise its `SDKCeiling` and
 re-record its matrix row even when its bundle behavior is unchanged. Releases
-`v0.7.2` through `v0.7.13` therefore ship as tagged Go module patches while
+`v0.7.2` through `v0.7.14` therefore ship as tagged Go module patches while
 intentionally leaving `const Version = "0.7.1"` frozen. Consumers adopt those
 additive APIs by pinning the module tag in `go.mod`, while `Bundle` compatibility
 checks continue to evaluate against `0.7.1`.
@@ -57,7 +57,7 @@ checks continue to evaluate against `0.7.1`.
   ships in a coordinated release. Minor releases and matrix-bumping patch
   releases set `bundle.go` `Version` to match the next unused release tag
   exactly before publication. Strictly additive module patches on the current
-  `major.minor` line (such as `v0.7.2`–`v0.7.13`) may leave `bundle.go`
+  `major.minor` line (such as `v0.7.2`–`v0.7.14`) may leave `bundle.go`
   `const Version` frozen on the line's base version provided their `## vX.Y.Z`
   section in `CHANGELOG.md` includes the `"Module patch"` marker that
   `releaseTagMatches` requires. Core
@@ -67,6 +67,47 @@ checks continue to evaluate against `0.7.1`.
 - `CompatibleWithSDK` compares versions per SemVer §11 precedence: a pre-release
   (e.g. `0.1.6-rc1`) sorts **below** its release triple (`0.1.6`), so an rc does
   not satisfy a floor set to that release; build metadata (`+…`) is ignored.
+
+## v0.7.14: ABI v1 guest support and scraper pagination
+
+Pin the module at `v0.7.14` and keep runtime compatibility checks at `0.7.1`.
+Existing guests can rebuild with the same `wasmguest` handlers. Its `Run`,
+`Dispatch` and host helpers adapt the original Go types to ABI v1. For
+direct JSON encoding or access to all fields, import
+`github.com/beamfall/plugin-sdk/wasmguest/abiv1`. The [guest reference](docs/reference/wasmguest.md)
+lists its aliases and the underlying wire types. When opting into that API:
+
+- Return `Results` for batch parsing and `Scores` (`[]float64`) for batch scoring.
+- Use single-value HTTP `Headers`, text `Body` or encoded `BodyBase64`.
+  External ID lookups send `Queries`. Pass the interface and input to
+  `InvokeExtension`; it returns the nested output or an error.
+- Use `SubtitleSearchResult.Rating` and download `Content` or `ContentBase64`.
+  Replace `ScheduledTaskRequest` and `ScheduledTaskResponse` with
+  `RunScheduledTaskRequest` and `RunScheduledTaskResponse`. Read event details
+  from `EventRequest.Event` and `Payload`.
+- Use `MetadataCandidate.Score`, `ImageURL` and typed metadata fetch fields
+  (`[]CatalogMetadataField`) in place of confidence, artwork lists and field maps.
+
+Parsers can now supply `isbn` and `asin` in `ParsedMedia.ProviderIDs`.
+Scrapers can use those same lowercase keys in `LookupByIDTemplate`.
+
+The adapter accepts one value per HTTP header and returns an error for
+repeated values. Extension `Operation` maps to `interface`. Legacy callbacks
+see `playback.watched` as `media.watched`. The adapter sends one poster (or
+`primary` or unslotted) artwork URL, and metadata fields of type `string`,
+`bool`, `int`, `float64` or `time.Time`; `url` values travel as text. Metadata
+search requests never carry `Sequence`, `Index` or `Locale`, fetch requests
+never carry `MediaClass`, and returned candidates drop `MediaClass` and
+`ExternalIDs`. Repeated response headers arrive joined as one value. Subtitle
+results drop `Format`, and downloads drop `ContentType` and
+`Language`. ABI v1 has no slots for legacy task
+`Outputs`, subtitle uploader or secondary artwork. New wire-only fields
+such as candidate origin countries require the canonical API.
+
+`ChildListing.PageSize` and `ScrobbleRecord.PlayCount` are optional fields.
+Use keyed Go literals for SDK structs. Only enable pagination, root-object
+predicates or aggregate play imports with a Core that supports them. Older
+importers can omit `PlayCount` and each present record still counts once.
 
 ## v0.7.13: declarative file management and naming templates
 

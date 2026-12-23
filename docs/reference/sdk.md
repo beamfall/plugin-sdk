@@ -1701,6 +1701,11 @@ type ChildListing struct {
 	// MaxItems caps rows returned at this level. Zero selects the default
 	// of 200, and the maximum is 500.
 	MaxItems int `json:",omitempty"`
+	// PageSize enables offset pagination for flat lists. Set it to the
+	// provider's page size (1–100) and include {offset} in ListTemplate.
+	// Core starts at zero and increments by PageSize until a short page
+	// or the total MaxItems cap. Zero selects a single request.
+	PageSize int `json:"pageSize,omitempty"`
 }
 ```
 
@@ -2389,10 +2394,10 @@ type ForeignItem struct {
 	// WatchState carries resume position + completion, applied when the run
 	// includes the watch-state category. Zero value = no watch-state.
 	WatchState WatchState
-	// Scrobble carries a metadata-keyed play event (artist/track/album +
-	// timestamp) for a source that records no file path — a Last.fm scrobble
+	// Scrobble carries metadata-keyed plays (artist/track/album and latest
+	// timestamp) for a source that records no file path.
 	// When Present, the handler resolves the item by metadata (the
-	// Scrobble match chain) instead of by Path, and applies a play through the
+	// Scrobble match chain) instead of by Path, and applies plays through the
 	// play-count/last-played projection. Zero value = no scrobble.
 	Scrobble ScrobbleRecord
 	// Subscription carries one feed subscription from a source that records a
@@ -3472,7 +3477,7 @@ type ParsedMedia struct {
 	// ProviderIDs carries external identification IDs the parser found in
 	// file-local evidence — a `{tmdb-123}` folder tag, an NFO `<uniqueid>`, a
 	// sidecar — keyed by provider name from the closed ProviderIDVocabulary:
-	// "tmdb", "imdb", "tvdb", "anidb", and "musicbrainz-<entity>" (any
+	// "tmdb", "imdb", "tvdb", "anidb", "isbn", "asin", and "musicbrainz-<entity>" (any
 	// lowercase entity suffix, e.g. "musicbrainz-release"). Values are the
 	// provider's own ID text, verbatim. Nil means no hint was carried (the
 	// legacy shape). Core treats a carried ID as an identification Parse Hint:
@@ -4414,6 +4419,9 @@ type ScraperSpec struct {
 	// array element whose key equals value; value may be a literal or a
 	// {config.<name>} reference. Example:
 	// release_dates.results[iso_3166_1={config.region}].release_dates.0.certification.
+	// A leading $[key=value].path tests the root object before resolving
+	// path. For example, $[cover-art-archive.front=true].id returns the ID
+	// only when the root document advertises front artwork.
 	// Both predicate forms may hold several comma-separated key=value
 	// conditions, all of which must match ([slug=background,recordType=series]).
 	// Each condition tries a literal row key first, then a row-relative
@@ -4562,14 +4570,17 @@ type ScrobbleRecord struct {
 	// Album is the recorded album title; an optional tiebreaker when more than
 	// one artist-matched candidate survives. Empty when the export omits it.
 	Album string
-	// PlayedAt is the true historical instant the source recorded the play —
+	// PlayedAt is the true historical instant of the latest recorded play —
 	// the last-played timestamp the apply advances toward. Zero when the export
 	// recorded none (last-played then stays unset; the play still counts).
 	PlayedAt time.Time
+	// PlayCount is the exact number of plays represented by a present record.
+	// Zero preserves the legacy single play. Core rejects negative counts.
+	PlayCount int `json:",omitempty"`
 }
 ```
 
-ScrobbleRecord is one metadata-keyed play event a source recorded with no file path — a Last.fm scrobble. The handler resolves it to a core Media by metadata (track title, confirmed by artist; album is a tiebreaker) and applies it as a play (increment count + advance last-played) to the importing Profile's engagement. It is plain media vocab (artist/ track/album — invariant #1), never a domain term.
+ScrobbleRecord represents one or more metadata-keyed plays recorded without a file path. The handler resolves it to a core Media by metadata (track title, confirmed by artist; album is a tiebreaker) and applies the plays (increment count + advance last-played) to the importing Profile's engagement. It is plain media vocab (artist/ track/album — invariant #1), never a domain term.
 
 ## type ScrobbleTargetMapping
 

@@ -1,8 +1,6 @@
-// Package wasmguest provides the pure-stdlib portable guest SDK for Beamfall
-// wasm-wasi-v1 addons (ABI v1) and the beamfall_host WASI host-call bridge.
-//
-// Guest modules import only this package and the Go standard library so they
-// compile cleanly with GOOS=wasip1 GOARCH=wasm without external dependencies.
+// Package wasmguest preserves the original Go guest API. Run, Dispatch and
+// the host helpers translate between these Go values and Core's ABI v1.
+// For direct JSON encoding or full access to wire fields use wasmguest/abiv1.
 package wasmguest
 
 import (
@@ -464,14 +462,14 @@ type ParsedTextField struct {
 type ParsedField struct {
 	Name string    `json:"name"`
 	Text string    `json:"text,omitempty"`
-	Date time.Time `json:"date,omitempty"`
+	Date time.Time `json:"date,omitzero"`
 }
 
 // ParseFilenameRequest encodes inputs for OpParseFilename.
 type ParseFilenameRequest struct {
 	Path    string       `json:"path"`
 	Probe   ParseProbe   `json:"probe"`
-	Context ParseContext `json:"context,omitempty"`
+	Context ParseContext `json:"context,omitzero"`
 }
 
 // ParseFilenameResponse encodes outputs for OpParseFilename.
