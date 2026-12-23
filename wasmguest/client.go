@@ -33,6 +33,7 @@ type Handler struct {
 	OnEvent             func(cfg map[string]string, req EventRequest) (EventResponse, error)
 	MetadataSearch      func(cfg map[string]string, req MetadataSearchRequest) (MetadataSearchResponse, error)
 	MetadataFetch       func(cfg map[string]string, req MetadataFetchRequest) (MetadataFetchResponse, error)
+	WriteSidecar        func(cfg map[string]string, req WriteSidecarRequest) (WriteSidecarResponse, error)
 }
 
 // Run reads one ABIRequest JSON envelope from os.Stdin, dispatches it to h,
@@ -323,6 +324,20 @@ func Dispatch(raw []byte, h Handler) []byte {
 			return encodeErrResponse(err.Error())
 		}
 		out, err := h.MetadataFetch(cfg, in)
+		if err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		return encodeOKResponse(out)
+
+	case OpWriteSidecar:
+		if h.WriteSidecar == nil {
+			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		var in WriteSidecarRequest
+		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
+			return encodeErrResponse(err.Error())
+		}
+		out, err := h.WriteSidecar(cfg, in)
 		if err != nil {
 			return encodeErrResponse(err.Error())
 		}

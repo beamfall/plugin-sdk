@@ -34,7 +34,7 @@ no telemetry.
 | [`catalogindex`](docs/reference/catalogindex.md) | Offline Ed25519 verification and local filtering of the signed plugin catalog index. No network I/O. |
 | [`compatibility`](docs/reference/compatibility.md) | The recorded compatibility matrix: which exact first-party plugin artifact passed conformance against which SDK version, and `Verify` to check a bundle against it. |
 | [`updateplan`](docs/reference/updateplan.md) | Pure offline resolution of already-authenticated, digest-bound plugin releases into a deterministic dependency plan, including typed child-extension authority checks. No network I/O or activation. |
-| [`wasmguest`](docs/reference/wasmguest.md) | Pure-stdlib portable WASM Guest SDK for `wasm-wasi-v1` addons: ABI v1 request/response dispatch (`parse_filename`, `score_candidate`, batch scan ops, `run_action`, `format_webhook`, `surface_query`/`action` with contextual `entity-detail` IDs, `handle_extension`, `subtitle_search`/`download`, `run_scheduled_task`, `on_event`, `metadata_search`/`fetch`), typed `beamfall_host` RPC helpers (`log`, `http.request` with zero-exposure secret injection, KV `state.*`, `catalog.*` reads/writes/collections/artwork/markers, `playback.*` read/watched, `extension.*`), and `SetTestHostCall` for native unit testing. |
+| [`wasmguest`](docs/reference/wasmguest.md) | Pure-stdlib portable WASM Guest SDK for `wasm-wasi-v1` addons: ABI v1 request/response dispatch (`parse_filename`, `score_candidate`, batch scan ops, `run_action`, `format_webhook`, `surface_query`/`action` with contextual `entity-detail` IDs, `handle_extension`, `subtitle_search`/`download`, `run_scheduled_task`, `on_event`, `metadata_search`/`fetch`, `write_sidecar`), typed `beamfall_host` RPC helpers (`log`, `http.request` with zero-exposure secret injection, KV `state.*`, `catalog.*` reads/writes/collections/artwork/markers, `playback.*` read/watched, `extension.*`), and `SetTestHostCall` for native unit testing. |
 
 Use `$` for a bare JSON array in a scraper's `CandidatesPath` or child listing
 `ItemsPath`. A terminal predicate such as `data.rows[?kind.type=primary]` keeps
@@ -132,9 +132,23 @@ library needs them. The [plugin authoring guide](docs/plugin-authoring.md) walks
         (Go standard library + golang.org/x/text only)
 ```
 
-Core and every plugin import the SDK; neither imports the other. A plugin is compiled into Core,
-not loaded at runtime. Core reads the plugin's `Bundle`, calls its seams, and maps the SDK's types
-to its own storage on its side of the boundary.
+Core and compiled-in plugins both import the SDK without importing each other. Beamfall supports
+four progressive execution tiers, all sharing the same `Bundle` contract:
+
+1. **Declarative `.bfp` bundle** (`runtime: "declarative"`): a `.bfp` ZIP (`manifest.json` +
+   `bundle.json`) with zero code execution for custom media schemas, layouts, declarative
+   surfaces, and declarative scrapers.
+2. **Portable WASM `.bfp` addon** (`runtime: "wasm-wasi-v1"`, `abiVersion: 1`): a `.bfp` ZIP
+   containing `plugin.wasm` running in an in-process `wazero` WASI sandbox over the
+   [`wasmguest`](docs/reference/wasmguest.md) ABI and `beamfall_host` RPC bridge.
+3. **OS-sandboxed integration worker** (UDS protocol v2): a dedicated OS-confined native process
+   for long-lived background daemons, local media/inference tools, and high-throughput bridges.
+4. **Compiled-in first-party domain plugin**: a Go module (`github.com/beamfall/plugin-*`)
+   compiled directly into Core and verified at build/test time via `sdktest`.
+
+Across all four tiers, Core reads the plugin's `Bundle`, invokes its declared runtime seams, and
+maps the SDK's types to its own storage on its side of the boundary. See the
+[plugin authoring guide](docs/plugin-authoring.md#choosing-a-plugin-tier) for details.
 
 The plugin catalog currently admits first-party plugins only. Each catalog index entry carries
 signed licence, notice, source, provenance and rights-attestation metadata. These are verified

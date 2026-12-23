@@ -30,6 +30,7 @@ const (
 	OpOnEvent             = "on_event"
 	OpMetadataSearch      = "metadata_search"
 	OpMetadataFetch       = "metadata_fetch"
+	OpWriteSidecar        = "write_sidecar"
 
 	// Host RPC method names dispatched through beamfall_host.host_call.
 	MethodLog                       = "log"
@@ -701,4 +702,30 @@ type MetadataFetchResponse struct {
 	Fields      map[string]any    `json:"fields,omitempty"`
 	ExternalIDs map[string]string `json:"externalIDs,omitempty"`
 	Artwork     []MetadataArtwork `json:"artwork,omitempty"`
+}
+
+// WriteSidecarRequest encodes inputs for OpWriteSidecar when a plugin enables
+// TagWritebackSpec.SidecarWASMHook.
+type WriteSidecarRequest struct {
+	MediaID         string            `json:"mediaID,omitempty"`
+	MediaClass      string            `json:"mediaClass,omitempty"`
+	Format          string            `json:"format,omitempty"`
+	Title           string            `json:"title,omitempty"`
+	Year            int               `json:"year,omitempty"`
+	Summary         string            `json:"summary,omitempty"`
+	Fields          map[string]any    `json:"fields,omitempty"`
+	ExternalIDs     map[string]string `json:"externalIDs,omitempty"`
+	ExistingContent string            `json:"existingContent,omitempty"`
+	Locale          string            `json:"locale,omitempty"`
+}
+
+// WriteSidecarResponse encodes outputs for OpWriteSidecar. Guests may populate
+// Data (raw bytes, base64-encoded in JSON) or Body (UTF-8 sidecar text)
+// alongside Filename, Format, and ContentType.
+type WriteSidecarResponse struct {
+	Filename    string `json:"filename,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+	Format      string `json:"format,omitempty"`
+	Data        []byte `json:"data,omitempty"`
+	Body        string `json:"body,omitempty"`
 }

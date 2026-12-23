@@ -83,6 +83,7 @@ func TestDispatchErrorsAndEnvelopeValidation(t *testing.T) {
 			OpOnEvent,
 			OpMetadataSearch,
 			OpMetadataFetch,
+			OpWriteSidecar,
 		}
 		for _, op := range ops {
 			raw := makeABIRequest(t, ABIVersion, op, nil, map[string]any{})
@@ -854,6 +855,51 @@ func TestDispatchOperations(t *testing.T) {
 			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, tc.op, nil, tc.payload), h))
 			if r.OK {
 				t.Fatalf("expected failure for %s/%v", tc.op, tc.payload)
+			}
+		}
+	})
+
+	t.Run("write_sidecar", func(t *testing.T) {
+		h := Handler{
+			WriteSidecar: func(_ map[string]string, req WriteSidecarRequest) (WriteSidecarResponse, error) {
+				if req.MediaID == "fail" {
+					return WriteSidecarResponse{}, errors.New("write sidecar failed")
+				}
+				return WriteSidecarResponse{
+					Filename:    "movie.nfo",
+					ContentType: "application/xml",
+					Format:      req.Format,
+					Body:        "<movie><title>" + req.Title + "</title></movie>",
+				}, nil
+			},
+		}
+
+		wsResp := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpWriteSidecar, nil, WriteSidecarRequest{
+			MediaID:    "m-1",
+			MediaClass: "video",
+			Format:     "nfo",
+			Title:      "Horizon",
+			Year:       2024,
+			Locale:     "en",
+		}), h))
+		if !wsResp.OK {
+			t.Fatalf("unexpected write_sidecar error: %s", wsResp.Error)
+		}
+		var wsOut WriteSidecarResponse
+		if err := json.Unmarshal(wsResp.Data, &wsOut); err != nil {
+			t.Fatal(err)
+		}
+		if wsOut.Filename != "movie.nfo" || wsOut.Format != "nfo" || wsOut.Body != "<movie><title>Horizon</title></movie>" {
+			t.Fatalf("unexpected WriteSidecarResponse: %+v", wsOut)
+		}
+
+		for _, tc := range []any{
+			WriteSidecarRequest{MediaID: "fail"},
+			nil,
+		} {
+			r := decodeABIResponse(t, Dispatch(makeABIRequest(t, ABIVersion, OpWriteSidecar, nil, tc), h))
+			if r.OK {
+				t.Fatalf("expected failure for write_sidecar/%v", tc)
 			}
 		}
 	})

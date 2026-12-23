@@ -18,9 +18,20 @@ against `v0.4.7` (CORE-2820); coordinated consumers of the live-source seam pin
 the immutable `v0.5.0` artifact.
 
 `const Version` in `bundle.go` is the source of truth for the SDK artifact's
-exact identity. Released source MUST match the release tag it ships under, and
-a release tag is never moved or recreated. Each new release sets `Version` to
-the next unused semver before it is tagged.
+runtime compatibility identity. For minor releases and matrix-bumping patch
+releases (such as `v0.5.1` and `v0.7.1`), released source MUST match the release
+tag it ships under, and a release tag is never moved or recreated; each such
+release sets `Version` to the next unused semver before it is tagged.
+
+**Additive module patches (`v0.7.2`–`v0.7.13`):** Because `compatibility/matrix.json`
+and `sdktest.RunBundleConformance` evaluate every plugin's `SDKFloor`/`SDKCeiling`
+against `bundle.go` `const Version`, bumping `const Version` on strictly additive
+patches would force every first-party plugin to raise its `SDKCeiling` and
+re-record its matrix row even when its bundle behavior is unchanged. Releases
+`v0.7.2` through `v0.7.13` therefore ship as tagged Go module patches while
+intentionally leaving `const Version = "0.7.1"` frozen. Consumers adopt those
+additive APIs by pinning the module tag in `go.mod`, while `Bundle` compatibility
+checks continue to evaluate against `0.7.1`.
 
 ## Versioning policy
 
