@@ -100,7 +100,7 @@ func evalExpr(expr ExprNode, ctx Context) (string, bool) {
 	val, ok := resolveToken(expr.Token, ctx)
 	if !ok || val == "" {
 		if expr.HasFallback {
-			return expr.Fallback, expr.Fallback != ""
+			return expr.Fallback, true
 		}
 		return "", false
 	}

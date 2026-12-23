@@ -40,10 +40,6 @@ func Parse(raw string) (*Template, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, fmt.Errorf("filetemplate: template must not be blank")
 	}
-	if err := checkLiteralTraversal(raw); err != nil {
-		return nil, err
-	}
-
 	nodes, rest, err := parseNodes(raw, false)
 	if err != nil {
 		return nil, err
@@ -54,17 +50,51 @@ func Parse(raw string) (*Template, error) {
 	if len(nodes) == 0 {
 		return nil, fmt.Errorf("filetemplate: template must not be empty")
 	}
+	if err := checkASTTraversal(nodes); err != nil {
+		return nil, err
+	}
 	return &Template{Raw: raw, Nodes: nodes}, nil
 }
 
-// checkLiteralTraversal rejects templates with literal "." or ".." path segments.
-func checkLiteralTraversal(raw string) error {
-	for _, seg := range strings.Split(raw, "/") {
-		if seg == "." || seg == ".." {
-			return fmt.Errorf("filetemplate: literal traversal segment %q is forbidden", seg)
+// checkASTTraversal rejects literal "." or ".." path segments at top level
+// and inside optional blocks.
+func checkASTTraversal(nodes []Node) error {
+	var segLit strings.Builder
+	hasExpr := false
+	flushSeg := func() error {
+		if !hasExpr {
+			seg := segLit.String()
+			if seg == "." || seg == ".." {
+				return fmt.Errorf("filetemplate: literal traversal segment %q is forbidden", seg)
+			}
+		}
+		segLit.Reset()
+		hasExpr = false
+		return nil
+	}
+
+	for _, n := range nodes {
+		switch v := n.(type) {
+		case LiteralNode:
+			parts := strings.Split(v.Text, "/")
+			for i, part := range parts {
+				segLit.WriteString(part)
+				if i < len(parts)-1 {
+					if err := flushSeg(); err != nil {
+						return err
+					}
+				}
+			}
+		case ExprNode:
+			hasExpr = true
+		case OptionalNode:
+			hasExpr = true
+			if err := checkASTTraversal(v.Nodes); err != nil {
+				return err
+			}
 		}
 	}
-	return nil
+	return flushSeg()
 }
 
 func parseNodes(s string, inOptional bool) ([]Node, string, error) {

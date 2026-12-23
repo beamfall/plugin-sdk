@@ -136,6 +136,20 @@ func TestRenderAllTokensAndPipes(t *testing.T) {
 			ctx:      filetemplate.Context{Ext: "mkv"},
 			want:     "Unknown.mkv",
 		},
+		{
+			name:     "empty fallback satisfies required token",
+			template: `{versionLabel ?? ""}{title}.{ext}`,
+			ctx:      filetemplate.Context{Title: "Item", Ext: "mkv"},
+			want:     "Item.mkv",
+			missing:  false,
+		},
+		{
+			name:     "empty fallback inside optional block does not collapse",
+			template: `[{versionLabel ?? ""}-]{title}.{ext}`,
+			ctx:      filetemplate.Context{Title: "Item", Ext: "mkv"},
+			want:     "-Item.mkv",
+			missing:  false,
+		},
 	}
 
 	for _, tc := range cases {
@@ -170,6 +184,7 @@ func TestSanitizeComponentAndPath(t *testing.T) {
 		{name: "windows reserved lowercase with ext", in: "nul.txt", want: "_nul.txt"},
 		{name: "windows reserved COM9", in: "COM9", want: "_COM9"},
 		{name: "windows reserved LPT1", in: "lpt1.mkv", want: "_lpt1.mkv"},
+		{name: "windows reserved CON with trailing space before ext", in: "CON .txt", want: "_CON .txt"},
 		{name: "NFC normalization", in: "Cafe\u0301", want: "Caf\u00e9"},
 	}
 
@@ -194,6 +209,10 @@ func TestSanitizeComponentAndPath(t *testing.T) {
 	if len(got) != 254 {
 		t.Fatalf("expected 254 bytes (127 two-byte runes), got %d", len(got))
 	}
+
+	if gotPath := filetemplate.SanitizePath("/a//b/ /c/"); gotPath != "a/b/c" {
+		t.Fatalf("SanitizePath redundant slashes = %q, want %q", gotPath, "a/b/c")
+	}
 }
 
 func TestParseRejectsInvalidTemplates(t *testing.T) {
@@ -202,6 +221,8 @@ func TestParseRejectsInvalidTemplates(t *testing.T) {
 		"   ",
 		`a\b\{title}`,
 		"../{title}",
+		"[{year}/..]",
+		"[../{year}]",
 		"{title}/./{ext}",
 		"..",
 		".",

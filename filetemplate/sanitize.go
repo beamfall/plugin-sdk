@@ -84,6 +84,7 @@ func neutralizeReserved(s string) string {
 	if dot := strings.IndexByte(s, '.'); dot >= 0 {
 		stem = s[:dot]
 	}
+	stem = strings.TrimRight(stem, ". ")
 	if windowsReservedNames[strings.ToUpper(stem)] {
 		return "_" + s
 	}

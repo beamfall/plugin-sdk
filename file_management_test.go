@@ -295,6 +295,63 @@ func TestValidateFileManagementSpecErrors(t *testing.T) {
 			},
 			wantErr: "must not contain '..'",
 		},
+		{
+			name: "stem-suffix without suffixes",
+			mutate: func(b *Bundle) {
+				b.FileManagement.CompanionSidecars[0].MatchMode = "stem-suffix"
+				b.FileManagement.CompanionSidecars[0].Suffixes = nil
+			},
+			wantErr: "requires suffixes",
+		},
+		{
+			name: "invalid extension with dot",
+			mutate: func(b *Bundle) {
+				b.FileManagement.CompanionSidecars[0].Extensions = []string{".srt"}
+			},
+			wantErr: "lowercase extension with no dot",
+		},
+		{
+			name: "duplicate extension",
+			mutate: func(b *Bundle) {
+				b.FileManagement.CompanionSidecars[0].Extensions = []string{"srt", "srt"}
+			},
+			wantErr: "duplicate extension",
+		},
+		{
+			name: "fixedName with separator",
+			mutate: func(b *Bundle) {
+				b.FileManagement.CompanionSidecars[1].FixedNames = []string{"sub/cover.jpg"}
+			},
+			wantErr: "plain path element without separators",
+		},
+		{
+			name: "suffix with separator",
+			mutate: func(b *Bundle) {
+				b.FileManagement.CompanionSidecars[0].Suffixes = []string{"../en"}
+			},
+			wantErr: "plain path element without separators",
+		},
+		{
+			name: "tagWriteback empty formats",
+			mutate: func(b *Bundle) {
+				b.FileManagement.TagWriteback.Formats = nil
+			},
+			wantErr: "requires at least one format",
+		},
+		{
+			name: "blank formatKeys value",
+			mutate: func(b *Bundle) {
+				b.FileManagement.TagWriteback.FieldMappings[0].FormatKeys["id3v2"] = "   "
+			},
+			wantErr: "value must be non-blank",
+		},
+		{
+			name: "fieldMapping source with template syntax",
+			mutate: func(b *Bundle) {
+				b.FileManagement.TagWriteback.FieldMappings[0].Source = "{title}"
+			},
+			wantErr: "bare token name",
+		},
 	}
 
 	for _, tc := range cases {

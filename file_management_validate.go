@@ -169,10 +169,10 @@ func validateCompanionSidecars(pluginID ID, sidecars []CompanionSidecarSpec) err
 			return fmt.Errorf("plugin %s: fileManagement companionSidecar[%d] matchMode %q is not in {%s}",
 				pluginID, i, s.MatchMode, strings.Join(CompanionMatchModes(), ", "))
 		}
-		if err := validateUniqueNonBlankStrings(s.Suffixes, "suffix"); err != nil {
+		if err := validatePlainPathElements(s.Suffixes, "suffix"); err != nil {
 			return fmt.Errorf("plugin %s: fileManagement companionSidecar[%d]: %w", pluginID, i, err)
 		}
-		if err := validateFixedNames(s.FixedNames); err != nil {
+		if err := validatePlainPathElements(s.FixedNames, "fixedName"); err != nil {
 			return fmt.Errorf("plugin %s: fileManagement companionSidecar[%d]: %w", pluginID, i, err)
 		}
 		if err := validateSidecarExtensions(s.Extensions); err != nil {
@@ -190,33 +190,19 @@ func validateCompanionSidecars(pluginID ID, sidecars []CompanionSidecarSpec) err
 	return nil
 }
 
-func validateUniqueNonBlankStrings(items []string, label string) error {
+func validatePlainPathElements(items []string, label string) error {
 	seen := make(map[string]bool, len(items))
 	for _, item := range items {
 		if strings.TrimSpace(item) == "" {
 			return fmt.Errorf("%s entries must be non-blank", label)
 		}
+		if item == "." || item == ".." || strings.ContainsAny(item, `/\`) {
+			return fmt.Errorf("%s %q must be a plain path element without separators", label, item)
+		}
 		if seen[item] {
 			return fmt.Errorf("duplicate %s %q", label, item)
 		}
 		seen[item] = true
-	}
-	return nil
-}
-
-func validateFixedNames(names []string) error {
-	seen := make(map[string]bool, len(names))
-	for _, name := range names {
-		if strings.TrimSpace(name) == "" {
-			return fmt.Errorf("fixedName entries must be non-blank")
-		}
-		if name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
-			return fmt.Errorf("fixedName %q must be a plain filename without path separators", name)
-		}
-		if seen[name] {
-			return fmt.Errorf("duplicate fixedName %q", name)
-		}
-		seen[name] = true
 	}
 	return nil
 }
