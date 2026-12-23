@@ -162,6 +162,19 @@ func TestRenderAllTokensAndPipes(t *testing.T) {
 			ctx:      filetemplate.Context{Ext: "flac"},
 			want:     "A_B.flac",
 		},
+		{
+			name:     "sanitized to empty sets MissingRequired",
+			template: `{title}`,
+			ctx:      filetemplate.Context{Title: "???"},
+			want:     "",
+			missing:  true,
+		},
+		{
+			name:     "tags lower then sort applies pipes in order",
+			template: `{tags|lower|sort}`,
+			ctx:      filetemplate.Context{Tags: []string{"Z", "a"}},
+			want:     "a, z",
+		},
 	}
 
 	for _, tc := range cases {

@@ -63,6 +63,10 @@ func (t *Template) Render(ctx Context) RenderResult {
 				missingTokens = append(missingTokens, v.Token.Raw)
 				continue
 			}
+			if val != "" && SanitizeComponent(val) == "" {
+				missingRequired = true
+				missingTokens = append(missingTokens, v.Token.Raw)
+			}
 			out.WriteString(val)
 		case OptionalNode:
 			rendered, ok := evalOptional(v, ctx)
@@ -72,8 +76,13 @@ func (t *Template) Render(ctx Context) RenderResult {
 		}
 	}
 
+	sanitizedPath := SanitizePath(out.String())
+	if sanitizedPath == "" {
+		missingRequired = true
+	}
+
 	return RenderResult{
-		Path:            SanitizePath(out.String()),
+		Path:            sanitizedPath,
 		MissingRequired: missingRequired,
 		MissingTokens:   missingTokens,
 	}
@@ -120,15 +129,29 @@ func resolveToken(tok Token, ctx Context) (string, bool) {
 			return "", false
 		}
 		tags := append([]string(nil), ctx.Tags...)
-		var rest []Pipe
+		joined := false
+		var val string
 		for _, p := range tok.Pipes {
-			if p.Name == "sort" {
+			if joined {
+				val = applyPipe(val, p)
+				continue
+			}
+			switch p.Name {
+			case "sort":
 				sort.Strings(tags)
-			} else {
-				rest = append(rest, p)
+			case "trunc":
+				val = strings.Join(tags, ", ")
+				joined = true
+				val = applyPipe(val, p)
+			default:
+				for i := range tags {
+					tags[i] = applyPipe(tags[i], p)
+				}
 			}
 		}
-		val := applyPipes(strings.Join(tags, ", "), rest)
+		if !joined {
+			val = strings.Join(tags, ", ")
+		}
 		return val, val != ""
 	case TokenTagFirst:
 		if len(ctx.Tags) == 0 {
