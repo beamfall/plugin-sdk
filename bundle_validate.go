@@ -2113,6 +2113,12 @@ func validateChildListing(child ChildListing, levels map[string]bool) error {
 		return errors.New("listing ListTemplate must be an endpoint-relative path with an optional query")
 	case child.MaxItems < 0 || child.MaxItems > 500:
 		return errors.New("listing MaxItems must be between 0 and 500")
+	case child.PageSize < 0 || child.PageSize > 100:
+		return errors.New("listing PageSize must be between 0 and 100")
+	case (child.PageSize > 0) != strings.Contains(child.ListTemplate, "{offset}"):
+		return errors.New("listing PageSize and {offset} must be used together")
+	case child.PageSize > 0 && child.GroupsPath != "":
+		return errors.New("listing PageSize cannot be used with GroupsPath")
 	}
 	if err := validateJSONPath("ItemsPath", child.ItemsPath); err != nil {
 		return err
@@ -2281,7 +2287,7 @@ func validateChildListPlaceholders(template string, level int) error {
 				return fmt.Errorf("cannot use %s at the first level", match[0])
 			}
 			usesPrevious = true
-		case "id":
+		case "id", "offset":
 		default:
 			if !strings.HasPrefix(match[1], "config.") {
 				return fmt.Errorf("uses unsupported placeholder %s", match[0])
@@ -2315,6 +2321,9 @@ func validateScraperTemplatePlaceholders(pluginID ID, scraper ScraperSpec, confi
 	}
 	searchHints := map[string]bool{}
 	for _, template := range templates {
+		if template.childLevel == 0 && strings.Contains(template.value, "{offset}") {
+			return fmt.Errorf("plugin %s: scraper %q %s template uses {offset} outside a child list", pluginID, scraper.ID, template.name)
+		}
 		for _, match := range configPlaceholderPattern.FindAllStringSubmatch(template.value, -1) {
 			if !configFields[match[1]] {
 				return fmt.Errorf("plugin %s: scraper %q %s template references undeclared config field %q", pluginID, scraper.ID, template.name, match[1])

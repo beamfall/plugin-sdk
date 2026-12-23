@@ -1,6 +1,6 @@
 //go:build !wasip1 || !wasm
 
-package wasmguest
+package abiv1
 
 import (
 	"encoding/json"
@@ -56,6 +56,17 @@ func TestABIWireContractGoldenFixtures(t *testing.T) {
 	assertWireContractRoundTrip[ParseFilenameRequest](t, "ParseFilenameRequest", `{
 		"path": "/movies/Horizon.2024.mkv",
 		"probe": {"HasVideo": true, "HasAudio": true, "DurationSeconds": 5400, "Tags": null}
+	}`)
+	assertWireContractRoundTrip[ParseFilenameRequest](t, "ParseFilenameRequestContext", `{
+		"path": "/movies/Horizon.2024.mkv",
+		"probe": {"HasVideo": true, "HasAudio": true, "DurationSeconds": 5400, "Tags": null},
+		"context": {"directoryMediaFileCount": "single", "familyScope": "tv-anime"}
+	}`)
+	assertWireContractRoundTrip[ParseFilenameResponse](t, "ParseFilenameResponseFields", `{
+		"matched": true,
+		"parsed": {"Title": "Horizon", "Class": "movie", "Year": 2024, "Sequence": "", "Index": 0, "IndexEnd": 0, "PartGroup": "", "AbsoluteOrdinal": 0, "ProviderIDs": null, "HintSource": "", "VersionLabel": ""},
+		"mediaFields": [{"name":"studio","text":"Example"}],
+		"typedMediaFields": [{"name":"edition","text":"Extended"},{"name":"released","date":"2024-01-01T00:00:00Z"}]
 	}`)
 	assertWireContractRoundTrip[ParseFilenameResponse](t, "ParseFilenameResponse", `{
 		"matched": true,
@@ -241,6 +252,9 @@ func TestABIWireContractGoldenFixtures(t *testing.T) {
 	}`)
 
 	// Hostcall envelopes
+	assertWireContractRoundTrip[CatalogSetArtworkRequest](t, "CatalogSetArtworkRequest", `{
+		"mediaID": "m-1", "slot": "primary", "imageBase64": "cG5nZGF0YQ=="
+	}`)
 	assertWireContractRoundTrip[HTTPRequest](t, "HTTPRequest", `{
 		"method": "POST",
 		"url": "https://api.example.test/v1/items",

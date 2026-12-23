@@ -1,8 +1,6 @@
-// Package wasmguest provides the pure-stdlib portable guest SDK for Beamfall
-// wasm-wasi-v1 addons (ABI v1) and the beamfall_host WASI host-call bridge.
-//
-// Guest modules import only this package and the Go standard library so they
-// compile cleanly with GOOS=wasip1 GOARCH=wasm without external dependencies.
+// Package wasmguest preserves the original Go guest API. Run, Dispatch and
+// the host helpers translate between these Go values and Core's ABI v1.
+// For direct JSON encoding or full access to wire fields use wasmguest/abiv1.
 package wasmguest
 
 import (
@@ -128,21 +126,19 @@ type LogRequest struct {
 // parameter names to Core secret key names so secret values never cross into
 // WASM linear memory.
 type HTTPRequest struct {
-	Method        string            `json:"method"`
-	URL           string            `json:"url"`
-	Headers       map[string]string `json:"headers,omitempty"`
-	SecretHeaders map[string]string `json:"secretHeaders,omitempty"`
-	SecretQuery   map[string]string `json:"secretQuery,omitempty"`
-	Body          string            `json:"body,omitempty"`
-	BodyBase64    string            `json:"bodyBase64,omitempty"`
+	Method        string              `json:"method"`
+	URL           string              `json:"url"`
+	Headers       map[string][]string `json:"headers,omitempty"`
+	SecretHeaders map[string]string   `json:"secretHeaders,omitempty"`
+	SecretQuery   map[string]string   `json:"secretQuery,omitempty"`
+	Body          []byte              `json:"body,omitempty"`
 }
 
 // HTTPResponse holds the bounded HTTP response returned by Core's proxy.
 type HTTPResponse struct {
-	StatusCode int               `json:"statusCode"`
-	Headers    map[string]string `json:"headers,omitempty"`
-	Body       string            `json:"body,omitempty"`
-	BodyBase64 string            `json:"bodyBase64,omitempty"`
+	StatusCode int                 `json:"statusCode"`
+	Header     map[string][]string `json:"header,omitempty"`
+	Body       []byte              `json:"body,omitempty"`
 }
 
 // StateEntry holds one plugin-scoped KV JSON record stored via state.* methods.
@@ -150,12 +146,6 @@ type StateEntry struct {
 	Key       string          `json:"key"`
 	Value     json.RawMessage `json:"value"`
 	UpdatedAt time.Time       `json:"updatedAt"`
-}
-
-// StateGetResponse encodes the envelope returned by "state.get".
-type StateGetResponse struct {
-	Found bool        `json:"found"`
-	Entry *StateEntry `json:"entry,omitempty"`
 }
 
 // StateGetRequest encodes inputs for "state.get".
@@ -190,20 +180,13 @@ type ExternalIDQuery struct {
 // ExternalIDLookupRequest encodes inputs for "catalog.lookup_external_ids".
 type ExternalIDLookupRequest struct {
 	ProfileID string            `json:"profileID,omitempty"`
-	Queries   []ExternalIDQuery `json:"queries"`
-}
-
-// ExternalIDLookupResponse encodes outputs from "catalog.lookup_external_ids".
-type ExternalIDLookupResponse struct {
-	Matches map[string]string `json:"matches"`
+	IDs       []ExternalIDQuery `json:"ids"`
 }
 
 // ExtensionDescriptor describes one active child extension binding exposed
 // to a parent plugin.
 type ExtensionDescriptor struct {
-	PluginID         string `json:"pluginID,omitempty"`
-	ChildPluginID    string `json:"childPluginID,omitempty"`
-	ParentPluginID   string `json:"parentPluginID,omitempty"`
+	PluginID         string `json:"pluginID"`
 	ExtensionPointID string `json:"extensionPointID"`
 	Interface        string `json:"interface"`
 	InterfaceVersion string `json:"interfaceVersion"`
@@ -224,17 +207,8 @@ type ExtensionListResult struct {
 type ExtensionInvokeRequest struct {
 	ChildPluginID    string          `json:"childPluginID"`
 	ExtensionPointID string          `json:"extensionPointID"`
-	Interface        string          `json:"interface,omitempty"`
-	Input            json.RawMessage `json:"input,omitempty"`
-}
-
-// ExtensionInvokeResponse encodes outputs from "extension.invoke".
-type ExtensionInvokeResponse struct {
-	OK           bool            `json:"ok"`
-	Error        string          `json:"error,omitempty"`
-	Output       json.RawMessage `json:"output,omitempty"`
-	DurationMS   int64           `json:"durationMS,omitempty"`
-	CapabilityOK bool            `json:"capabilityOK,omitempty"`
+	Operation        string          `json:"operation,omitempty"`
+	Payload          json.RawMessage `json:"payload,omitempty"`
 }
 
 // CatalogSearchRequest encodes inputs for "catalog.search".
@@ -248,8 +222,7 @@ type CatalogSearchRequest struct {
 // CatalogMediaSummary represents one Reveal-filtered catalog item returned by
 // "catalog.search".
 type CatalogMediaSummary struct {
-	ID              string            `json:"id,omitempty"`
-	MediaID         string            `json:"mediaID,omitempty"`
+	MediaID         string            `json:"mediaID"`
 	LibraryID       string            `json:"libraryID,omitempty"`
 	Title           string            `json:"title"`
 	Year            int               `json:"year,omitempty"`
@@ -258,7 +231,6 @@ type CatalogMediaSummary struct {
 	Sequence        string            `json:"sequence,omitempty"`
 	Index           int               `json:"index,omitempty"`
 	ExternalIDs     map[string]string `json:"externalIDs,omitempty"`
-	Fields          map[string]any    `json:"fields,omitempty"`
 }
 
 // CatalogGetMediaRequest encodes inputs for "catalog.get_media".
@@ -270,8 +242,7 @@ type CatalogGetMediaRequest struct {
 // CatalogMediaDetail represents Reveal-filtered metadata for one Media item
 // returned by "catalog.get_media".
 type CatalogMediaDetail struct {
-	ID              string            `json:"id,omitempty"`
-	MediaID         string            `json:"mediaID,omitempty"`
+	MediaID         string            `json:"mediaID"`
 	LibraryID       string            `json:"libraryID,omitempty"`
 	Title           string            `json:"title"`
 	Year            int               `json:"year,omitempty"`
@@ -298,10 +269,6 @@ type MetadataFieldWrite struct {
 	Date   *time.Time `json:"date,omitempty"`
 }
 
-// CatalogMetadataField is an alias for MetadataFieldWrite matching Core's
-// wasmrt.CatalogMetadataField wire representation.
-type CatalogMetadataField = MetadataFieldWrite
-
 // CatalogWriteMetadataRequest encodes inputs for "catalog.write_metadata".
 type CatalogWriteMetadataRequest struct {
 	MediaID string               `json:"mediaID"`
@@ -315,20 +282,10 @@ type CatalogCreateCollectionRequest struct {
 	Description string `json:"description,omitempty"`
 }
 
-// CatalogCollection represents a created or updated Collection returned by
-// "catalog.create_collection" and "catalog.add_collection_media".
-type CatalogCollection struct {
-	ID        string `json:"id"`
-	LibraryID string `json:"libraryID"`
-	Name      string `json:"name"`
-	ItemCount int    `json:"itemCount,omitempty"`
-}
-
 // CatalogCreateCollectionResponse encodes outputs from "catalog.create_collection".
 type CatalogCreateCollectionResponse struct {
-	Collection   *CatalogCollection `json:"collection,omitempty"`
-	CollectionID string             `json:"collectionID,omitempty"`
-	ID           string             `json:"id,omitempty"`
+	CollectionID string `json:"collectionID"`
+	ID           string `json:"id,omitempty"`
 }
 
 // CatalogAddCollectionMediaRequest encodes inputs for "catalog.add_collection_media".
@@ -486,8 +443,6 @@ type Candidate struct {
 	SequencePresent bool
 	IndexPresent    bool
 	Popularity      float64
-	OriginCountries []string
-	SeasonCount     int
 }
 
 // ParseContext mirrors sdk.ParseContext over the ABI v1 wire format.
@@ -507,7 +462,7 @@ type ParsedTextField struct {
 type ParsedField struct {
 	Name string    `json:"name"`
 	Text string    `json:"text,omitempty"`
-	Date time.Time `json:"date,omitempty"`
+	Date time.Time `json:"date,omitzero"`
 }
 
 // ParseFilenameRequest encodes inputs for OpParseFilename.
@@ -533,7 +488,7 @@ type ParseFilenameBatchRequest struct {
 
 // ParseFilenameBatchResponse encodes outputs for OpParseFilenameBatch.
 type ParseFilenameBatchResponse struct {
-	Results []ParseFilenameResponse `json:"results"`
+	Items []ParseFilenameResponse `json:"items"`
 }
 
 // ScoreCandidateRequest encodes inputs for OpScoreCandidate.
@@ -555,7 +510,7 @@ type ScoreCandidateBatchRequest struct {
 
 // ScoreCandidateBatchResponse encodes outputs for OpScoreCandidateBatch.
 type ScoreCandidateBatchResponse struct {
-	Scores []float64 `json:"scores"`
+	Items []ScoreCandidateResponse `json:"items"`
 }
 
 // RunActionRequest encodes inputs for OpRunAction.
@@ -632,18 +587,15 @@ type SurfaceActionResponse struct {
 // HandleExtensionRequest encodes inputs for a child extension provider's
 // OpHandleExtension invocation.
 type HandleExtensionRequest struct {
-	ParentPluginID   string          `json:"parentPluginID"`
+	ParentPluginID   string          `json:"parentPluginID,omitempty"`
 	ExtensionPointID string          `json:"extensionPointID"`
-	Interface        string          `json:"interface,omitempty"`
-	InterfaceVersion string          `json:"interfaceVersion,omitempty"`
-	Input            json.RawMessage `json:"input"`
+	Operation        string          `json:"operation,omitempty"`
+	Payload          json.RawMessage `json:"payload,omitempty"`
 }
 
 // HandleExtensionResponse encodes outputs for OpHandleExtension.
 type HandleExtensionResponse struct {
-	OK     bool            `json:"ok"`
-	Error  string          `json:"error,omitempty"`
-	Output json.RawMessage `json:"output,omitempty"`
+	Payload json.RawMessage `json:"payload,omitempty"`
 }
 
 // SubtitleSearchRequest encodes inputs for OpSubtitleSearch.
@@ -652,94 +604,105 @@ type SubtitleSearchRequest struct {
 	ByteSize  int64    `json:"byteSize,omitempty"`
 	Title     string   `json:"title,omitempty"`
 	Year      int      `json:"year,omitempty"`
-	Sequence  int      `json:"sequence,omitempty"`
+	Sequence  string   `json:"sequence,omitempty"`
 	Index     int      `json:"index,omitempty"`
 	Languages []string `json:"languages,omitempty"`
 }
 
-// SubtitleSearchResult describes one candidate subtitle file returned by
+// SubtitleResult describes one candidate subtitle file returned by
 // OpSubtitleSearch.
-type SubtitleSearchResult struct {
-	FileID    string  `json:"fileId"`
-	Language  string  `json:"language"`
-	Release   string  `json:"release,omitempty"`
-	Rating    float64 `json:"rating,omitempty"`
-	Downloads int     `json:"downloads,omitempty"`
-	HashMatch bool    `json:"hashMatch,omitempty"`
-	SDH       bool    `json:"sdh,omitempty"`
-	Forced    bool    `json:"forced,omitempty"`
+type SubtitleResult struct {
+	FileID          string  `json:"fileID"`
+	Language        string  `json:"language"`
+	Format          string  `json:"format,omitempty"`
+	Name            string  `json:"name,omitempty"`
+	Uploader        string  `json:"uploader,omitempty"`
+	DownloadCount   int     `json:"downloadCount,omitempty"`
+	HashMatched     bool    `json:"hashMatched,omitempty"`
+	HearingImpaired bool    `json:"hearingImpaired,omitempty"`
+	Forced          bool    `json:"forced,omitempty"`
+	Score           float64 `json:"score,omitempty"`
 }
 
 // SubtitleSearchResponse encodes outputs for OpSubtitleSearch.
 type SubtitleSearchResponse struct {
-	Results []SubtitleSearchResult `json:"results"`
+	Results []SubtitleResult `json:"results"`
 }
 
 // SubtitleDownloadRequest encodes inputs for OpSubtitleDownload.
 type SubtitleDownloadRequest struct {
-	FileID string `json:"fileId"`
+	FileID string `json:"fileID"`
 }
 
 // SubtitleDownloadResponse encodes outputs for OpSubtitleDownload.
-// Either Content (UTF-8 text) or ContentBase64 (base64-encoded UTF-8 text) may be populated.
+// Guests may populate Data (raw bytes, base64-encoded in JSON) or Body
+// (UTF-8 subtitle text such as SRT, WebVTT, or ASS) alongside ContentType.
 type SubtitleDownloadResponse struct {
-	Content       string `json:"content,omitempty"`
-	ContentBase64 string `json:"contentBase64,omitempty"`
-	Format        string `json:"format,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+	Format      string `json:"format,omitempty"`
+	Language    string `json:"language,omitempty"`
+	Data        []byte `json:"data,omitempty"`
+	Body        string `json:"body,omitempty"`
 }
 
-// RunScheduledTaskRequest encodes inputs for OpRunScheduledTask.
-type RunScheduledTaskRequest struct {
-	ScheduleID  string          `json:"scheduleID"`
-	TriggeredAt time.Time       `json:"triggeredAt"`
-	Payload     json.RawMessage `json:"payload,omitempty"`
+// ScheduledTaskRequest encodes inputs for OpRunScheduledTask.
+type ScheduledTaskRequest struct {
+	TaskID      string    `json:"taskID"`
+	ScheduledAt time.Time `json:"scheduledAt,omitempty"`
+	Manual      bool      `json:"manual,omitempty"`
 }
 
-// RunScheduledTaskResponse encodes outputs for OpRunScheduledTask.
-type RunScheduledTaskResponse struct {
-	OK             bool   `json:"ok"`
-	Summary        string `json:"summary,omitempty"`
-	ItemsProcessed int    `json:"itemsProcessed,omitempty"`
+// ScheduledTaskResponse encodes outputs for OpRunScheduledTask.
+type ScheduledTaskResponse struct {
+	Summary        string         `json:"summary,omitempty"`
+	ItemsProcessed int            `json:"itemsProcessed,omitempty"`
+	Outputs        map[string]any `json:"outputs,omitempty"`
 }
 
 // EventRequest encodes inputs for OpOnEvent (server lifecycle and playback
-// events: library.scanned, media.added, media.removed, media.updated,
-// playback.started, playback.stopped, and playback.watched).
+// events such as media.added, playback.started, playback.progress,
+// playback.stopped, and media.watched).
 type EventRequest struct {
-	Event      string         `json:"event"`
-	OccurredAt time.Time      `json:"occurredAt"`
-	MediaID    string         `json:"mediaID,omitempty"`
-	LibraryID  string         `json:"libraryID,omitempty"`
-	ProfileID  string         `json:"profileID,omitempty"`
-	Payload    map[string]any `json:"payload,omitempty"`
+	EventKind       string            `json:"eventKind"`
+	MediaID         string            `json:"mediaID,omitempty"`
+	LibraryID       string            `json:"libraryID,omitempty"`
+	ProfileID       string            `json:"profileID,omitempty"`
+	Title           string            `json:"title,omitempty"`
+	Year            int               `json:"year,omitempty"`
+	PositionSeconds int               `json:"positionSeconds,omitempty"`
+	DurationSeconds int               `json:"durationSeconds,omitempty"`
+	Watched         bool              `json:"watched,omitempty"`
+	ExternalIDs     map[string]string `json:"externalIDs,omitempty"`
+	OccurredAt      time.Time         `json:"occurredAt,omitempty"`
 }
 
 // EventResponse encodes outputs for OpOnEvent.
 type EventResponse struct {
-	OK      bool   `json:"ok"`
-	Handled bool   `json:"handled,omitempty"`
+	Handled bool   `json:"handled"`
 	Summary string `json:"summary,omitempty"`
 }
 
 // MetadataSearchRequest encodes inputs for OpMetadataSearch.
 type MetadataSearchRequest struct {
-	Query       string            `json:"query"`
+	Query       string            `json:"query,omitempty"`
 	Year        int               `json:"year,omitempty"`
 	MediaClass  string            `json:"mediaClass,omitempty"`
+	Sequence    string            `json:"sequence,omitempty"`
+	Index       int               `json:"index,omitempty"`
 	ExternalIDs map[string]string `json:"externalIDs,omitempty"`
-	Limit       int               `json:"limit,omitempty"`
+	Locale      string            `json:"locale,omitempty"`
 }
 
 // MetadataCandidate describes one candidate match returned by OpMetadataSearch.
 type MetadataCandidate struct {
-	ExternalID string         `json:"externalID"`
-	Scheme     string         `json:"scheme,omitempty"`
-	Title      string         `json:"title"`
-	Year       int            `json:"year,omitempty"`
-	Summary    string         `json:"summary,omitempty"`
-	ImageURL   string         `json:"imageURL,omitempty"`
-	Score      float64        `json:"score,omitempty"`
-	Fields     map[string]any `json:"fields,omitempty"`
+	ExternalID  string            `json:"externalID"`
+	Title       string            `json:"title"`
+	Year        int               `json:"year,omitempty"`
+	Summary     string            `json:"summary,omitempty"`
+	MediaClass  string            `json:"mediaClass,omitempty"`
+	ArtworkURL  string            `json:"artworkURL,omitempty"`
+	Confidence  float64           `json:"confidence,omitempty"`
+	ExternalIDs map[string]string `json:"externalIDs,omitempty"`
 }
 
 // MetadataSearchResponse encodes outputs for OpMetadataSearch.
@@ -750,21 +713,28 @@ type MetadataSearchResponse struct {
 // MetadataFetchRequest encodes inputs for OpMetadataFetch.
 type MetadataFetchRequest struct {
 	ExternalID string `json:"externalID"`
-	Scheme     string `json:"scheme,omitempty"`
-	MediaID    string `json:"mediaID,omitempty"`
+	MediaClass string `json:"mediaClass,omitempty"`
 	Locale     string `json:"locale,omitempty"`
+}
+
+// MetadataArtwork describes one artwork candidate returned by OpMetadataFetch.
+// Core fetches approved HTTPS URLs itself without overwriting locked slots.
+type MetadataArtwork struct {
+	Slot     string `json:"slot"`
+	URL      string `json:"url,omitempty"`
+	Language string `json:"language,omitempty"`
+	Width    int    `json:"width,omitempty"`
+	Height   int    `json:"height,omitempty"`
 }
 
 // MetadataFetchResponse encodes outputs for OpMetadataFetch.
 type MetadataFetchResponse struct {
-	ExternalID  string                 `json:"externalID,omitempty"`
-	Title       string                 `json:"title,omitempty"`
-	Year        int                    `json:"year,omitempty"`
-	Summary     string                 `json:"summary,omitempty"`
-	ImageURL    string                 `json:"imageURL,omitempty"`
-	ExternalIDs map[string]string      `json:"externalIDs,omitempty"`
-	Fields      []CatalogMetadataField `json:"fields,omitempty"`
-	Tags        []string               `json:"tags,omitempty"`
+	Title       string            `json:"title,omitempty"`
+	Year        int               `json:"year,omitempty"`
+	Summary     string            `json:"summary,omitempty"`
+	Fields      map[string]any    `json:"fields,omitempty"`
+	ExternalIDs map[string]string `json:"externalIDs,omitempty"`
+	Artwork     []MetadataArtwork `json:"artwork,omitempty"`
 }
 
 // WriteSidecarRequest encodes inputs for OpWriteSidecar when a plugin enables

@@ -567,7 +567,7 @@ func resolveArray(doc any, path string) ([]map[string]any, bool) {
 // resolveNode walks the documented JSON path grammar: dot-separated segments,
 // each an object key or, on an array, a zero-based index (data.0.name); a key
 // may carry a predicate selecting the first match or filtering all matches.
-// The explicit root may also carry a filter-all predicate.
+// At the root, $[key=value] guards an object and $[?key=value] filters an array.
 func resolveNode(doc any, path string) (any, bool) {
 	segments, ok := jsonpath.Parse(path)
 	if !ok {
@@ -609,6 +609,10 @@ func pathValue(node any, key string) (any, bool) {
 }
 
 func selectByPredicate(node any, segment jsonpath.Segment) (any, bool) {
+	if segment.Key == "$" && !segment.FilterAll {
+		object, ok := node.(map[string]any)
+		return object, ok && matchesPredicate(object, segment.Conditions)
+	}
 	elements, ok := node.([]any)
 	if !ok {
 		return nil, false

@@ -14,6 +14,9 @@ func TestParseListPaths(t *testing.T) {
 		{"$", nil, true},
 		{" \t$\n", nil, true},
 		{"$[?type=a]", []Segment{{Key: "$", Conditions: [][2]string{{"type", "a"}}, FilterAll: true}}, true},
+		{"$[cover-art-archive.front=true].id", []Segment{{Key: "$", Conditions: [][2]string{{"cover-art-archive.front", "true"}}}, {Key: "id"}}, true},
+		{"a.$[type=a].b", nil, false},
+		{"$[type=a].", nil, false},
 		{"a[?b.c=d]", []Segment{{Key: "a", Conditions: [][2]string{{"b.c", "d"}}, FilterAll: true}}, true},
 		{"a[?x=1,y=2]", []Segment{{Key: "a", Conditions: [][2]string{{"x", "1"}, {"y", "2"}}, FilterAll: true}}, true},
 		{"a[b.c=edition[1]].d", []Segment{{Key: "a", Conditions: [][2]string{{"b.c", "edition[1]"}}}, {Key: "d"}}, true},
@@ -47,6 +50,11 @@ func TestUsesListSyntax(t *testing.T) {
 		want bool
 	}{
 		{"a|| $ ", true},
+		{"$[cover-art-archive.front=true].id", false},
+		{"a||$[type=b].id", false},
+		{"$[type=b].items[?kind=a]", true},
+		{"$[type=b]", true},
+		{"$[?type=b].id", true},
 		{"a||rows[?type=official].name", true},
 		{"rows[?type=official]]", true},
 		{"rows[tag=edition[?draft]].name", false},

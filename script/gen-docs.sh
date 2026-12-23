@@ -24,6 +24,7 @@ go run ./script/godoc2md ./scrobble "$MODULE/scrobble" > docs/reference/scrobble
 go run ./script/godoc2md ./sdktest  "$MODULE/sdktest"  > docs/reference/sdktest.md
 go run ./script/godoc2md ./updateplan "$MODULE/updateplan" > docs/reference/updateplan.md
 go run ./script/godoc2md ./wasmguest "$MODULE/wasmguest" > docs/reference/wasmguest.md
+go run ./script/godoc2md ./wasmguest/abiv1 "$MODULE/wasmguest/abiv1" >> docs/reference/wasmguest.md
 
 cat > llms.txt <<EOF
 # Beamfall Plugin SDK
@@ -50,6 +51,7 @@ cat > llms.txt <<EOF
 - [package scrobble](docs/reference/scrobble.md): neutral scrobble dispatcher engine, Adapter seam, and types
 - [package sdktest](docs/reference/sdktest.md): cross-plugin conformance harness — golden parse/score vectors, Bundle invariants, and registry admission
 - [package updateplan](docs/reference/updateplan.md): deterministic offline compatibility and dependency planning for authenticated plugin releases and typed child extensions
+- [package wasmguest/abiv1](docs/reference/wasmguest.md#package-abiv1): canonical ABI v1 wire types, dispatch and host calls for new guests
 - [package wasmguest](docs/reference/wasmguest.md): pure-stdlib portable WASM Guest SDK for wasm-wasi-v1 addons — ABI v1 dispatch (parsers, scorers, actions, webhooks, contextual Viewer surfaces, extensions, subtitles, scheduled tasks, events, metadata/artwork), typed beamfall_host RPC helpers (zero-exposure secret injection, KV state, Reveal-filtered catalog reads/writes/collections/artwork/markers, playback state/watched, child extensions)
 EOF
 

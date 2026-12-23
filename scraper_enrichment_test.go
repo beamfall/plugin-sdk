@@ -49,6 +49,21 @@ func enrichmentBundle() Bundle {
 	return b
 }
 
+func TestValidateRootArtworkPredicate(t *testing.T) {
+	b := enrichmentBundle()
+	art := b.Scrapers[1].EntityEnrichment.ArtworkMap
+	art["poster"] = "$[cover-art-archive.front=true].id"
+	if err := ValidateBundle(b); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"$[?front=true].id", "$[front=true]", "$[front].id", "nested.$[front=true].id"} {
+		art["poster"] = path
+		if err := ValidateBundle(b); err == nil {
+			t.Errorf("accepted invalid artwork predicate %q", path)
+		}
+	}
+}
+
 // TestValidateBundleEntityEnrichment: an enricher keyed on a person kind's
 // field with several artwork slots, and an unranked one on a container
 // kind, validate beside an ordinary identifying scraper.

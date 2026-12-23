@@ -74,6 +74,31 @@ func TestScraperTraceEntityEnrichment(t *testing.T) {
 	}
 }
 
+func TestRootArtworkPredicate(t *testing.T) {
+	const path = "$[cover-art-archive.front=true].id"
+	spec := imageEnricherSpec()
+	spec.EntityEnrichment.ArtworkMap = map[string]string{"poster": path}
+	spec.ArtworkURLTemplates = map[string]string{"poster": "https://images.example.test/{value}/front"}
+	for _, tc := range []struct {
+		front any
+		want  string
+	}{
+		{true, "https://images.example.test/abc/front"},
+		{false, ""},
+		{nil, ""},
+		{[]any{true}, ""},
+	} {
+		doc := map[string]any{"id": "abc", "cover-art-archive": map[string]any{"front": tc.front}}
+		got := CompileScraperTrace(spec, TraceInput{ID: "abc", LookupDoc: doc})
+		if value, exists := got.EntityArtwork["poster"]; value != tc.want || exists != (tc.want != "") {
+			t.Errorf("front=%v: got %v, want %q", tc.front, got.EntityArtwork, tc.want)
+		}
+	}
+	if _, ok := resolveNode([]any{map[string]any{"front": true, "id": "abc"}}, "$[front=true].id"); ok {
+		t.Error("root object guard selected an array element")
+	}
+}
+
 func containsReason(reasons []string, fragment string) bool {
 	for _, reason := range reasons {
 		if strings.Contains(reason, fragment) {

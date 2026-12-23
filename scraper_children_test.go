@@ -20,6 +20,36 @@ func childListingBundle(children ...ChildListing) Bundle {
 	return bundle
 }
 
+func TestChildListingPagination(t *testing.T) {
+	child := ChildListing{Level: "release", ListTemplate: "/releases/{id}?offset={offset}&limit=100", ItemsPath: "items", Key: "id", Label: "name", PageSize: 100, MaxItems: 500}
+	if err := ValidateBundle(childListingBundle(child)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(child)
+	if err != nil || !strings.Contains(string(data), `"pageSize":100`) {
+		t.Fatalf("pageSize: %s, %v", data, err)
+	}
+	for name, edit := range map[string]func(*ChildListing){
+		"negative":       func(c *ChildListing) { c.PageSize = -1 },
+		"too large":      func(c *ChildListing) { c.PageSize = 101 },
+		"missing size":   func(c *ChildListing) { c.PageSize = 0 },
+		"missing offset": func(c *ChildListing) { c.ListTemplate = "/list/{id}" },
+		"grouped":        func(c *ChildListing) { c.GroupsPath = "groups" },
+		"total cap":      func(c *ChildListing) { c.MaxItems = 501 },
+	} {
+		bad := child
+		edit(&bad)
+		if err := ValidateBundle(childListingBundle(bad)); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	b := childListingBundle(child)
+	b.Scrapers[0].SearchTemplate += "&offset={offset}"
+	if err := ValidateBundle(b); err == nil {
+		t.Error("accepted {offset} outside a child list")
+	}
+}
+
 func TestValidateBundleChildListings(t *testing.T) {
 	cases := []struct {
 		name     string

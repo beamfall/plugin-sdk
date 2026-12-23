@@ -1,10 +1,13 @@
 # Changelog
 
-## v0.8.0
+## v0.7.14
 
-- **Breaking:** `wasmguest` Go types now follow Core's ABI v1 JSON envelopes
-  (CORE-5046). See [migration notes](COMPATIBILITY.md#v080-wasm-guest-migration).
-  The SDK compatibility version advances to `0.8.0`.
+- Module patch: `const Version` stays `"0.7.1"`. Existing `wasmguest`
+  callbacks and helpers translate to Core's ABI v1 envelopes. New guests
+  can import `wasmguest/abiv1` for canonical wire types (CORE-5046).
+- Flat child listings support bounded pagination using `PageSize` and `{offset}`.
+- Scraper paths can test the root object before selecting artwork. Importers
+  can carry an exact aggregate `ScrobbleRecord.PlayCount`; zero means one play.
 - Parse hints and scraper lookup templates accept `isbn` and `asin`.
 - Includes the additional guest operations, parser context, media classes
   and field types from #37.

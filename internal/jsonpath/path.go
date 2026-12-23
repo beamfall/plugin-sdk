@@ -11,7 +11,8 @@ type Segment struct {
 
 // Parse parses a non-empty scraper JSON path. The explicit root "$" returns
 // no segments. Dots inside predicate brackets are part of the predicate, and
-// filter-all predicates must end the path.
+// filter-all predicates must end the path. A leading $[key=value] guards
+// the object root and must be followed by a path into that object.
 func Parse(path string) ([]Segment, bool) {
 	trimmed := strings.TrimSpace(path)
 	if trimmed == "$" {
@@ -30,8 +31,13 @@ func Parse(path string) ([]Segment, bool) {
 		if !ok || segment.FilterAll && i != len(parts)-1 {
 			return nil, false
 		}
-		if strings.TrimSpace(segment.Key) == "$" && (segment.Key != "$" || len(parts) != 1 || !segment.FilterAll) {
-			return nil, false
+		if strings.TrimSpace(segment.Key) == "$" {
+			if segment.Key != "$" || i != 0 || len(segment.Conditions) == 0 {
+				return nil, false
+			}
+			if !segment.FilterAll && len(parts) == 1 {
+				return nil, false
+			}
 		}
 		segments = append(segments, segment)
 	}
@@ -46,6 +52,13 @@ func UsesListSyntax(path string) bool {
 	}
 	alternatives, _ := splitPath(path, "||")
 	for _, alternative := range alternatives {
+		if strings.HasPrefix(strings.TrimSpace(alternative), "$[") {
+			segments, ok := Parse(alternative)
+			if !ok || segments[len(segments)-1].FilterAll {
+				return true
+			}
+			continue
+		}
 		parts, _ := splitPath(alternative, ".")
 		for _, part := range parts {
 			key, predicate, _ := strings.Cut(part, "[")

@@ -58,10 +58,10 @@ type ForeignItem struct {
 	// WatchState carries resume position + completion, applied when the run
 	// includes the watch-state category. Zero value = no watch-state.
 	WatchState WatchState
-	// Scrobble carries a metadata-keyed play event (artist/track/album +
-	// timestamp) for a source that records no file path — a Last.fm scrobble
+	// Scrobble carries metadata-keyed plays (artist/track/album and latest
+	// timestamp) for a source that records no file path.
 	// When Present, the handler resolves the item by metadata (the
-	// Scrobble match chain) instead of by Path, and applies a play through the
+	// Scrobble match chain) instead of by Path, and applies plays through the
 	// play-count/last-played projection. Zero value = no scrobble.
 	Scrobble ScrobbleRecord
 	// Subscription carries one feed subscription from a source that records a
@@ -198,10 +198,10 @@ type ItemState struct {
 	Starred     bool
 }
 
-// ScrobbleRecord is one metadata-keyed play event a source recorded with no
-// file path — a Last.fm scrobble. The handler resolves
+// ScrobbleRecord represents one or more metadata-keyed plays recorded
+// without a file path. The handler resolves
 // it to a core Media by metadata (track title, confirmed by artist; album is a
-// tiebreaker) and applies it as a play (increment count + advance last-played)
+// tiebreaker) and applies the plays (increment count + advance last-played)
 // to the importing Profile's engagement. It is plain media vocab (artist/
 // track/album — invariant #1), never a domain term.
 type ScrobbleRecord struct {
@@ -217,10 +217,13 @@ type ScrobbleRecord struct {
 	// Album is the recorded album title; an optional tiebreaker when more than
 	// one artist-matched candidate survives. Empty when the export omits it.
 	Album string
-	// PlayedAt is the true historical instant the source recorded the play —
+	// PlayedAt is the true historical instant of the latest recorded play —
 	// the last-played timestamp the apply advances toward. Zero when the export
 	// recorded none (last-played then stays unset; the play still counts).
 	PlayedAt time.Time
+	// PlayCount is the exact number of plays represented by a present record.
+	// Zero preserves the legacy single play. Core rejects negative counts.
+	PlayCount int `json:",omitempty"`
 }
 
 // WatchState is a foreign item's playback history: the resume position, the

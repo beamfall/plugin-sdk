@@ -263,6 +263,9 @@ type ScraperSpec struct {
 	// array element whose key equals value; value may be a literal or a
 	// {config.<name>} reference. Example:
 	// release_dates.results[iso_3166_1={config.region}].release_dates.0.certification.
+	// A leading $[key=value].path tests the root object before resolving
+	// path. For example, $[cover-art-archive.front=true].id returns the ID
+	// only when the root document advertises front artwork.
 	// Both predicate forms may hold several comma-separated key=value
 	// conditions, all of which must match ([slug=background,recordType=series]).
 	// Each condition tries a literal row key first, then a row-relative
@@ -502,6 +505,11 @@ type ChildListing struct {
 	// MaxItems caps rows returned at this level. Zero selects the default
 	// of 200, and the maximum is 500.
 	MaxItems int `json:",omitempty"`
+	// PageSize enables offset pagination for flat lists. Set it to the
+	// provider's page size (1–100) and include {offset} in ListTemplate.
+	// Core starts at zero and increments by PageSize until a short page
+	// or the total MaxItems cap. Zero selects a single request.
+	PageSize int `json:"pageSize,omitempty"`
 }
 
 // ValidChildKeySegment reports whether v is safe to use as a single child

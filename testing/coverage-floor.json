@@ -2,6 +2,7 @@
   "github.com/beamfall/plugin-sdk": 75.0,
   "github.com/beamfall/plugin-sdk/catalogindex": 82.0,
   "github.com/beamfall/plugin-sdk/compatibility": 84.0,
+  "github.com/beamfall/plugin-sdk/filetemplate": 84.0,
   "github.com/beamfall/plugin-sdk/internal/jsonpath": 95.0,
   "github.com/beamfall/plugin-sdk/internal/semver": 95.0,
   "github.com/beamfall/plugin-sdk/internal/spdx": 90.0,
@@ -10,5 +11,6 @@
   "github.com/beamfall/plugin-sdk/scrobble": 81.0,
   "github.com/beamfall/plugin-sdk/sdktest": 86.0,
   "github.com/beamfall/plugin-sdk/updateplan": 88.0,
-  "github.com/beamfall/plugin-sdk/wasmguest": 90.0
+  "github.com/beamfall/plugin-sdk/wasmguest": 90.0,
+  "github.com/beamfall/plugin-sdk/wasmguest/abiv1": 90.0
 }

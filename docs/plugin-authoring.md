@@ -65,6 +65,13 @@ can express rich domain libraries:
   `SignatureSpec`, `EntityMaps`, `ChildListing`, `ArchiveBackfill`, `DocumentMap`,
   `LabelMaps`, and `ImporterSpec` definitions.
 
+For a flat child list, set `ListTemplate` to a path such as
+`/releases/{id}?limit=100&offset={offset}` and `PageSize` to `100`
+(`pageSize` in JSON). Match the provider's page length, from 1 to 100.
+Offsets start at zero and advance by `PageSize` until a short page or
+`MaxItems` total rows (default 200, maximum 500). Omit both `PageSize`
+and `{offset}` for one request. Grouped lists use one request.
+
 ---
 
 ## Tier 2: Portable WASM `.bfp` addons (`wasm-wasi-v1`)
@@ -76,8 +83,8 @@ A Tier 2 addon adds a compiled `plugin.wasm` binary inside the `.bfp` archive:
   "formatVersion": 1,
   "pluginID": "example-companion",
   "version": "1.0.0",
-  "sdkFloor": "0.8.0",
-  "sdkCeiling": "0.8.0",
+  "sdkFloor": "0.7.0",
+  "sdkCeiling": "0.7.1",
   "runtime": "wasm-wasi-v1",
   "wasmEntry": "plugin.wasm",
   "wasmSHA256": "<lowercase-64-hex-sha256>",
@@ -289,6 +296,8 @@ declare `ExtensionPoints`). At runtime, Core mediates discovery and execution:
 
 1. Parent calls `extension.list` (optionally filtered by `extensionPointID`) to
    receive active `ExtensionDescriptor` entries (`ExtensionListResult`).
+   `ListExtensions` also filters the returned bindings by exact extension point
+   ID for hosts that return all bindings. An empty ID selects all points.
 2. Parent calls `extension.invoke` (`ExtensionInvokeRequest` naming
    `childPluginID`, `extensionPointID`, `interface`, and bounded `input`).
 3. Core checks depth-1/cycle rules, payload caps (`<= 256 KiB`), slot timeouts,
@@ -300,7 +309,11 @@ declare `ExtensionPoints`). At runtime, Core mediates discovery and execution:
 
 ### Complete WASM ABI examples
 
-#### Go (`github.com/beamfall/plugin-sdk/wasmguest`)
+#### Go (`github.com/beamfall/plugin-sdk/wasmguest/abiv1`)
+
+The examples alias the canonical ABI v1 package as `wasmguest`. Existing
+guests can keep their original import and callbacks; see
+[compatibility notes](../COMPATIBILITY.md#v0714-abi-v1-guest-support-and-scraper-pagination).
 
 `wasmguest` is pure Go standard library (zero external dependencies, not even
 `golang.org/x/text`) so compiled `.wasm` binaries remain minimal and portable.
@@ -315,7 +328,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/beamfall/plugin-sdk/wasmguest"
+	wasmguest "github.com/beamfall/plugin-sdk/wasmguest/abiv1"
 )
 
 var titleYearRe = regexp.MustCompile(`^(.*?)\s*\((\d{4})\)$`)
