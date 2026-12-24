@@ -2355,6 +2355,14 @@ type FileManagementSpec struct {
 
 FileManagementSpec declares how Libraries bound to a plugin organize, name, match companion sidecars, write back tags, and check disk hygiene.
 
+### func (*FileManagementSpec) PresetRenderer
+
+```go
+func (f *FileManagementSpec) PresetRenderer(id string) (*PresetRenderer, error)
+```
+
+PresetRenderer compiles the preset with the given ID. Candidates are tried in order: each alternative, its own alternatives first, then the preset itself.
+
 ## type FilenameParser
 
 ```go
@@ -3337,6 +3345,12 @@ type NamingPresetSpec struct {
 	MediaClass  string       `json:"mediaClass,omitempty"`
 	Template    string       `json:"template"`
 	Default     bool         `json:"default,omitempty"`
+	// Alternatives lists preset IDs of the same spec that a host tries, in
+	// order, before this preset. See [FileManagementSpec.PresetRenderer].
+	Alternatives []string `json:"alternatives,omitempty"`
+	// AppliesWhen limits the preset to Media whose declared fields hold exactly
+	// these values. An empty value requires the field to be absent.
+	AppliesWhen map[string]string `json:"appliesWhen,omitempty"`
 }
 ```
 
@@ -3887,6 +3901,40 @@ type PlayerSpecTransport struct {
 ```
 
 PlayerSpecTransport holds the ordered transport control rows. The host adds play-pause to the primary row when it is missing.
+
+## type PresetRenderer
+
+```go
+type PresetRenderer struct {
+	// contains filtered or unexported fields
+}
+```
+
+PresetRenderer names a Media item with one preset and the presets its Alternatives reach. Hosts and sdktest share it so both pick the same name.
+
+### func (*PresetRenderer) Render
+
+```go
+func (r *PresetRenderer) Render(ctx filetemplate.Context) (filetemplate.RenderResult, bool)
+```
+
+Render returns the path of the first candidate that applies to ctx and renders with nothing missing. It reports false when there is none.
+
+### func (*PresetRenderer) Selects
+
+```go
+func (r *PresetRenderer) Selects() bool
+```
+
+Selects reports whether the preset declares alternatives or conditions, so that an item can be left without a name.
+
+### func (*PresetRenderer) Tokens
+
+```go
+func (r *PresetRenderer) Tokens() []filetemplate.Token
+```
+
+Tokens returns the tokens of every candidate, so a host can load what rendering needs.
 
 ## type ProducerCheckpoint
 

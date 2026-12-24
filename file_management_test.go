@@ -163,6 +163,42 @@ func TestValidateFileManagementSpecErrors(t *testing.T) {
 			wantErr: "more than one default preset",
 		},
 		{
+			name: "unknown alternative",
+			mutate: func(b *Bundle) {
+				b.FileManagement.Presets[0].Alternatives = []string{"missing"}
+			},
+			wantErr: "not a declared preset",
+		},
+		{
+			name: "repeated alternative",
+			mutate: func(b *Bundle) {
+				b.FileManagement.Presets[0].Alternatives = []string{"group-code", "group-code"}
+			},
+			wantErr: "repeats alternative",
+		},
+		{
+			name: "self alternative",
+			mutate: func(b *Bundle) {
+				b.FileManagement.Presets[0].Alternatives = []string{"default-layout"}
+			},
+			wantErr: "form a cycle",
+		},
+		{
+			name: "alternative cycle",
+			mutate: func(b *Bundle) {
+				b.FileManagement.Presets[0].Alternatives = []string{"group-code"}
+				b.FileManagement.Presets[1].Alternatives = []string{"default-layout"}
+			},
+			wantErr: "form a cycle",
+		},
+		{
+			name: "undeclared appliesWhen field",
+			mutate: func(b *Bundle) {
+				b.FileManagement.Presets[0].AppliesWhen = map[string]string{"missing": "x"}
+			},
+			wantErr: "appliesWhen: undeclared media field",
+		},
+		{
 			name: "duplicate preset ID",
 			mutate: func(b *Bundle) {
 				b.FileManagement.Presets[1].ID = b.FileManagement.Presets[0].ID

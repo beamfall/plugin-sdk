@@ -51,12 +51,12 @@ func RunFileManagementConformance(t *testing.T, bundle sdk.Bundle, fixtures []Fi
 			if !ok {
 				t.Fatalf("preset %q not declared in bundle.FileManagement.Presets", f.PresetID)
 			}
-			tmpl, err := filetemplate.Parse(preset.Template)
+			render, err := presetRender(bundle.FileManagement, preset)
 			if err != nil {
-				t.Fatalf("filetemplate.Parse(%q): %v", preset.Template, err)
+				t.Fatal(err)
 			}
 
-			got := tmpl.Render(f.Context)
+			got := render(f.Context)
 			if got.MissingRequired != f.WantMissingRequired {
 				t.Fatalf("Render MissingRequired = %v, want %v (missing: %v)",
 					got.MissingRequired, f.WantMissingRequired, got.MissingTokens)
@@ -65,7 +65,7 @@ func RunFileManagementConformance(t *testing.T, bundle sdk.Bundle, fixtures []Fi
 				t.Errorf("Render Path = %q, want %q", got.Path, f.WantPath)
 			}
 
-			got2 := tmpl.Render(f.Context)
+			got2 := render(f.Context)
 			if !reflect.DeepEqual(got2, got) {
 				t.Errorf("Render not deterministic: %+v then %+v", got, got2)
 			}
@@ -73,6 +73,29 @@ func RunFileManagementConformance(t *testing.T, bundle sdk.Bundle, fixtures []Fi
 			assertSafeRelativePath(t, got.Path)
 		})
 	}
+}
+
+// presetRender renders as a host does. A preset with alternatives or conditions
+// that leaves an item without a name reports MissingRequired and no path.
+func presetRender(spec *sdk.FileManagementSpec, preset sdk.NamingPresetSpec) (func(filetemplate.Context) filetemplate.RenderResult, error) {
+	renderer, err := spec.PresetRenderer(preset.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !renderer.Selects() {
+		tmpl, err := filetemplate.Parse(preset.Template)
+		if err != nil {
+			return nil, err
+		}
+		return tmpl.Render, nil
+	}
+	return func(ctx filetemplate.Context) filetemplate.RenderResult {
+		res, ok := renderer.Render(ctx)
+		if !ok {
+			return filetemplate.RenderResult{MissingRequired: true}
+		}
+		return res
+	}, nil
 }
 
 func assertSafeRelativePath(t *testing.T, p string) {

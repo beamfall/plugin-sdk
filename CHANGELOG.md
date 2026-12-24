@@ -1,5 +1,17 @@
 # Changelog
 
+## v0.7.15
+
+- Module patch: `const Version` stays `"0.7.1"`; additive and
+  source-compatible (CORE-5042).
+- `NamingPresetSpec.Alternatives` lists preset IDs tried before the preset
+  itself, and `NamingPresetSpec.AppliesWhen` limits a preset to Media holding the
+  given field values (empty: the field is absent).
+  `FileManagementSpec.PresetRenderer` is the selection rule hosts share, and
+  `RunFileManagementConformance` uses it.
+- A host built on an earlier SDK refuses a serialized bundle that sets either
+  field.
+
 ## v0.7.14
 
 - Module patch: `const Version` stays `"0.7.1"`. Existing `wasmguest`

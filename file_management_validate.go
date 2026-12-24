@@ -79,6 +79,35 @@ func validateNamingPresets(bundle Bundle, presets []NamingPresetSpec, mediaField
 				return fmt.Errorf("plugin %s: fileManagement preset %q template: %w", bundle.ID, preset.ID, err)
 			}
 		}
+		for name := range preset.AppliesWhen {
+			if _, ok := mediaFields[name]; !ok {
+				return fmt.Errorf("plugin %s: fileManagement preset %q appliesWhen: undeclared media field %q",
+					bundle.ID, preset.ID, name)
+			}
+		}
+	}
+	return validatePresetAlternatives(bundle.ID, presets)
+}
+
+// validatePresetAlternatives rejects alternatives that name no preset of the
+// spec, repeat one, or lead back to a preset that lists them.
+func validatePresetAlternatives(pluginID ID, presets []NamingPresetSpec) error {
+	byID := presetsByID(presets)
+	for _, preset := range presets {
+		listed := make(map[string]bool, len(preset.Alternatives))
+		for _, id := range preset.Alternatives {
+			if _, ok := byID[id]; !ok {
+				return fmt.Errorf("plugin %s: fileManagement preset %q alternative %q is not a declared preset",
+					pluginID, preset.ID, id)
+			}
+			if listed[id] {
+				return fmt.Errorf("plugin %s: fileManagement preset %q repeats alternative %q", pluginID, preset.ID, id)
+			}
+			listed[id] = true
+		}
+		if _, err := presetOrder(byID, preset.ID); err != nil {
+			return fmt.Errorf("plugin %s: fileManagement preset %q: %w", pluginID, preset.ID, err)
+		}
 	}
 	return nil
 }

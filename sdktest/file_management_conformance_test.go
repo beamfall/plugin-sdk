@@ -55,3 +55,34 @@ func TestRunFileManagementConformance(t *testing.T) {
 		},
 	})
 }
+
+func TestRunFileManagementConformanceSelects(t *testing.T) {
+	b := conformantBundle()
+	b.MediaFields = append(b.MediaFields, sdk.FieldSpec{Name: "kind", Type: "text"})
+	b.FileManagement = &sdk.FileManagementSpec{
+		Presets: []sdk.NamingPresetSpec{
+			{
+				ID:           "standard",
+				DisplayName:  sdk.LocaleString{"en": "Standard"},
+				Template:     "{title}.{ext}",
+				AppliesWhen:  map[string]string{"kind": "single"},
+				Alternatives: []string{"yearly"},
+				Default:      true,
+			},
+			{
+				ID:          "yearly",
+				DisplayName: sdk.LocaleString{"en": "Yearly"},
+				Template:    "{year}/{title}.{ext}",
+				AppliesWhen: map[string]string{"kind": "part"},
+			},
+		},
+	}
+	ctx := func(kind, year string) filetemplate.Context {
+		return filetemplate.Context{Title: "T", Year: year, Ext: "mkv", MediaFields: map[string]string{"kind": kind}}
+	}
+	sdktest.RunFileManagementConformance(t, b, []sdktest.FileManagementFixture{
+		{Name: "alternative", PresetID: "standard", Context: ctx("part", "2024"), WantPath: "2024/T.mkv"},
+		{Name: "itself", PresetID: "standard", Context: ctx("single", "2024"), WantPath: "T.mkv"},
+		{Name: "no name", PresetID: "standard", Context: ctx("part", ""), WantMissingRequired: true},
+	})
+}

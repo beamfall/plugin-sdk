@@ -23,7 +23,7 @@ releases (such as `v0.5.1` and `v0.7.1`), released source MUST match the release
 tag it ships under, and a release tag is never moved or recreated; each such
 release sets `Version` to the next unused semver before it is tagged.
 
-**Additive module patches (`v0.7.2`–`v0.7.14`):** Because `compatibility/matrix.json`
+**Additive module patches (`v0.7.2`–`v0.7.15`):** Because `compatibility/matrix.json`
 and `sdktest.RunBundleConformance` evaluate every plugin's `SDKFloor`/`SDKCeiling`
 against `bundle.go` `const Version`, bumping `const Version` on strictly additive
 patches would force every first-party plugin to raise its `SDKCeiling` and

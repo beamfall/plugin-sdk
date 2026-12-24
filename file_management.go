@@ -83,6 +83,12 @@ type NamingPresetSpec struct {
 	MediaClass  string       `json:"mediaClass,omitempty"`
 	Template    string       `json:"template"`
 	Default     bool         `json:"default,omitempty"`
+	// Alternatives lists preset IDs of the same spec that a host tries, in
+	// order, before this preset. See [FileManagementSpec.PresetRenderer].
+	Alternatives []string `json:"alternatives,omitempty"`
+	// AppliesWhen limits the preset to Media whose declared fields hold exactly
+	// these values. An empty value requires the field to be absent.
+	AppliesWhen map[string]string `json:"appliesWhen,omitempty"`
 }
 
 // CompanionSidecarSpec declares how a companion sidecar file is matched and
