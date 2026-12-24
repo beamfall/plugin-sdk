@@ -8,7 +8,8 @@
   itself, and `NamingPresetSpec.AppliesWhen` limits a preset to Media holding the
   given field values (empty: the field is absent).
   `FileManagementSpec.PresetRenderer` is the selection rule hosts share, and
-  `RunFileManagementConformance` uses it.
+  `RunFileManagementConformance` uses it. Its `Tokens` and `ConditionFields`
+  together name every field a host must load.
 - A host built on an earlier SDK refuses a serialized bundle that sets either
   field.
 

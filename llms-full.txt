@@ -6106,6 +6106,14 @@ type PresetRenderer struct {
 
 PresetRenderer names a Media item with one preset and the presets its Alternatives reach. Hosts and sdktest share it so both pick the same name.
 
+### func (*PresetRenderer) ConditionFields
+
+```go
+func (r *PresetRenderer) ConditionFields() []string
+```
+
+ConditionFields returns the names of the fields the candidates' AppliesWhen conditions read, sorted and each once. A field left out of the Context reads as absent, which can select another candidate.
+
 ### func (*PresetRenderer) Render
 
 ```go
@@ -6128,7 +6136,7 @@ Selects reports whether the preset declares alternatives or conditions, so that 
 func (r *PresetRenderer) Tokens() []filetemplate.Token
 ```
 
-Tokens returns the tokens of every candidate, so a host can load what rendering needs.
+Tokens returns the tokens of every candidate's template. A host that loads only what rendering needs must also load ConditionFields.
 
 ## type ProducerCheckpoint
 

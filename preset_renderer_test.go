@@ -3,6 +3,7 @@ package sdk
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -98,5 +99,27 @@ func TestNamingPresetSelectionWireForm(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("round trip = %+v, want %+v", got, want)
+	}
+}
+
+// A condition can read a field no template names, so hosts need it listed.
+func TestPresetRendererConditionFields(t *testing.T) {
+	spec := &FileManagementSpec{Presets: []NamingPresetSpec{
+		{ID: "main", Template: "{title}.{ext}", Alternatives: []string{"single", "plain"}},
+		{ID: "single", Template: "One/{title}.{ext}", AppliesWhen: map[string]string{"kind": "single", "class": "film"}},
+		{ID: "plain", Template: "Any/{title}.{ext}", AppliesWhen: map[string]string{"kind": ""}},
+	}}
+	r, err := spec.PresetRenderer("main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.ConditionFields(), []string{"class", "kind"}; !slices.Equal(got, want) {
+		t.Errorf("ConditionFields = %v, want %v", got, want)
+	}
+	if r, err = spec.PresetRenderer("plain"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := r.ConditionFields(), []string{"kind"}; !slices.Equal(got, want) {
+		t.Errorf("one preset: ConditionFields = %v, want %v", got, want)
 	}
 }

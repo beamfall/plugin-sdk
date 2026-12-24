@@ -2,6 +2,8 @@ package sdk
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/beamfall/plugin-sdk/filetemplate"
 )
@@ -45,14 +47,27 @@ func (r *PresetRenderer) Selects() bool {
 	return len(r.candidates) > 1 || len(r.candidates) == 1 && len(r.candidates[0].appliesWhen) > 0
 }
 
-// Tokens returns the tokens of every candidate, so a host can load what
-// rendering needs.
+// Tokens returns the tokens of every candidate's template. A host that loads
+// only what rendering needs must also load ConditionFields.
 func (r *PresetRenderer) Tokens() []filetemplate.Token {
 	var out []filetemplate.Token
 	for _, c := range r.candidates {
 		out = append(out, c.template.Tokens()...)
 	}
 	return out
+}
+
+// ConditionFields returns the names of the fields the candidates' AppliesWhen
+// conditions read, sorted and each once. A field left out of the Context reads
+// as absent, which can select another candidate.
+func (r *PresetRenderer) ConditionFields() []string {
+	names := map[string]struct{}{}
+	for _, c := range r.candidates {
+		for name := range c.appliesWhen {
+			names[name] = struct{}{}
+		}
+	}
+	return slices.Sorted(maps.Keys(names))
 }
 
 // Render returns the path of the first candidate that applies to ctx and
