@@ -1188,28 +1188,56 @@ err := wasmguest.CatalogWriteMarkers(mediaID, "community-chapters", []wasmguest.
 
 Instead of shipping raw CSS that breaks across Web, Apple, Android, Linux, and
 Windows clients or degrades focus visibility, Beamfall themes ship as
-declarative **WCAG-safe skin packs** inside a Tier 1 `.bfp` bundle. A skin
-declares bounded semantic color tokens (`accent`, surface/canvas/text hex
-tokens, and dark/light polarity) plus optional Library `Accent` (`#RRGGBB`);
-Core validates every foreground/background pair against WCAG AA contrast floors
-before activation, while native clients retain full control over typography,
-layout geometry, focus rings, reduced motion, and assistive-technology trees:
+declarative **WCAG-safe skin packs** in the top-level `"skins"` array of
+`manifest.json` inside a `.bfp` bundle. Core parses `manifest.json` with
+strict JSON decoding (`DisallowUnknownFields`, no duplicate keys, no trailing
+data), so only the documented `BFPManifestSkin` fields (`id`, `name`, `mode`,
+`tokens`) are accepted.
+
+Each `.bfp` package may declare up to 16 skins (`MaxBFPSkins = 16`). Every skin
+entry requires:
+
+- `id`: unique lowercase slug within the package.
+- `name`: plain-text display name (1–120 characters, no markup tags).
+- `mode`: `"dark"` or `"light"`.
+- `tokens`: map of 1–64 semantic color tokens (`MaxBFPSkinTokens = 64`). Keys
+  must match `^[a-zA-Z][a-zA-Z0-9_-]{0,63}$` and values must be `#RRGGBB` or
+  `#RRGGBBAA` hex colors (alpha is ignored during WCAG 2.2 contrast checks).
 
 ```json
-{
-  "skinVersion": 1,
-  "id": "midnight-slate",
-  "displayName": { "en": "Midnight Slate" },
-  "polarity": "dark",
-  "tokens": {
-    "canvas": "#0E1117",
-    "surface": "#161B24",
-    "textPrimary": "#F2F5F9",
-    "textSecondary": "#B4C0D0",
-    "accent": "#4DA3FF"
+"skins": [
+  {
+    "id": "midnight-slate",
+    "name": "Midnight Slate",
+    "mode": "dark",
+    "tokens": {
+      "bgRoot": "#0E1117",
+      "bgSurface": "#161B24",
+      "text": "#F2F5F9",
+      "accent": "#4DA3FF"
+    }
   }
-}
+]
 ```
+
+**Required WCAG-2.2 AA checked tokens:** Core requires four color tokens and
+enforces these contrast floors before accepting the package:
+
+- `bgRoot`, `bgSurface`, `text`, and `accent` are all required.
+- `text` on `bgRoot` >= **4.5:1** (`WCAGAANormal`).
+- `text` on `bgSurface` >= **4.5:1** (`WCAGAANormal`).
+- `accent` on `bgRoot` >= **3.0:1** (`WCAGAALarge`).
+
+**Optional ADR-0231 role override tokens:** Core also accepts optional role
+overrides alongside the four required tokens: `bgRaised`, `bgOverlay`, `line`,
+`lineSoft`, `borderStrong`, `textMuted`, `accentInk`, `accentOnLight`,
+`focusRing`, `stateDirect`, `stateRemote`, `stateRestricted`, `stateWarning`,
+and `stateDanger`.
+
+Once installed, `.bfp` skins appear automatically in Core's Theme Studio /
+Profile theme presets as read-only `bfp:<pluginID>:<skinID>` presets. Native
+clients retain full control over typography, layout geometry, focus rings,
+reduced motion, and assistive-technology trees.
 
 ### 7. Contextual `entity-detail` Surfaces
 
