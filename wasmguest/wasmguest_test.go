@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"os"
 	"strings"
@@ -246,6 +247,56 @@ func TestDispatchOperations(t *testing.T) {
 		if badPayloadResp.OK {
 			t.Fatalf("expected decode error for nil payload")
 		}
+
+		tooManyParse := ParseFilenameBatchRequest{Items: make([]ParseFilenameRequest, maxBatchItems+1)}
+		for name, handler := range map[string]WireHandler{"direct": directHandler, "fallback": fallbackHandler} {
+			resp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, tooManyParse), handler))
+			if resp.OK || !strings.Contains(resp.Error, "item limit") {
+				t.Fatalf("%s ParseFilenameBatch accepted %d items: %+v", name, len(tooManyParse.Items), resp)
+			}
+		}
+
+		// Raw JSON with 4097 empty objects must be rejected by the streaming
+		// pre-check before decodePayload allocates structs (including
+		// case-insensitive/escaped keys and duplicate "items" keys).
+		empty4097 := `{"items":[` + strings.Repeat("{},", maxBatchItems) + `{}]}`
+		empty4097Upper := `{"ITEMS":[` + strings.Repeat("{},", maxBatchItems) + `{}]}`
+		empty4097Escaped := `{"\u0069tems":[` + strings.Repeat("{},", maxBatchItems) + `{}]}`
+		empty4097Dup := `{"items":[{}],"ITEMS":[` + strings.Repeat("{},", maxBatchItems) + `{}]}`
+		for keyCase, payload := range map[string]string{
+			"lower":     empty4097,
+			"upper":     empty4097Upper,
+			"escaped":   empty4097Escaped,
+			"duplicate": empty4097Dup,
+		} {
+			for name, handler := range map[string]WireHandler{"direct": directHandler, "fallback": fallbackHandler} {
+				rawReq := json.RawMessage(fmt.Sprintf(`{"abiVersion":%d,"operation":%q,"payload":%s}`, ABIVersion, OpParseFilenameBatch, payload))
+				resp := decodeABIResponse(t, WireDispatch(rawReq, handler))
+				if resp.OK || !strings.Contains(resp.Error, "item limit") {
+					t.Fatalf("%s (%s) ParseFilenameBatch accepted 4097 empty objects: %+v", name, keyCase, resp)
+				}
+			}
+		}
+		// Nested "items" arrays under another key must not trigger the top-level cap.
+		nestedItems := fmt.Sprintf(`{"abiVersion":%d,"operation":%q,"payload":{"other":{"items":[%s{}]},"items":[{},{}]}}`,
+			ABIVersion, OpParseFilenameBatch, strings.Repeat("{},", maxBatchItems))
+		if resp := decodeABIResponse(t, WireDispatch(json.RawMessage(nestedItems), directHandler)); !resp.OK {
+			t.Fatalf("ParseFilenameBatch rejected nested items array: %+v", resp)
+		}
+
+		// A very large valid JSON number (overflowing float64) before "items"
+		// must not bypass checkBatchItemsLimit.
+		hugeNum4097 := json.RawMessage(`{"huge":1e1000,"items":[` + strings.Repeat("{},", maxBatchItems) + `{}]}`)
+		if err := checkBatchItemsLimit(hugeNum4097, maxBatchItems); err == nil || !strings.Contains(err.Error(), "item limit") {
+			t.Fatalf("checkBatchItemsLimit bypassed by 1e1000 field: %v", err)
+		}
+		for name, handler := range map[string]WireHandler{"direct": directHandler, "fallback": fallbackHandler} {
+			rawReq := json.RawMessage(fmt.Sprintf(`{"abiVersion":%d,"operation":%q,"payload":%s}`, ABIVersion, OpParseFilenameBatch, hugeNum4097))
+			resp := decodeABIResponse(t, WireDispatch(rawReq, handler))
+			if resp.OK || !strings.Contains(resp.Error, "item limit") {
+				t.Fatalf("%s ParseFilenameBatch bypassed by 1e1000 field: %+v", name, resp)
+			}
+		}
 	})
 
 	t.Run("score_candidate and score_candidate_batch", func(t *testing.T) {
@@ -347,6 +398,32 @@ func TestDispatchOperations(t *testing.T) {
 		}
 		if r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, nil), directBatch)); r.OK {
 			t.Fatal("expected decode error for nil score batch payload")
+		}
+
+		tooManyScore := WireScoreCandidateBatchRequest{Items: make([]WireScoreCandidateRequest, maxBatchItems+1)}
+		for name, handler := range map[string]WireHandler{"direct": directBatch, "fallback": scoreHandler} {
+			resp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, tooManyScore), handler))
+			if resp.OK || !strings.Contains(resp.Error, "item limit") {
+				t.Fatalf("%s ScoreCandidateBatch accepted %d items: %+v", name, len(tooManyScore.Items), resp)
+			}
+		}
+
+		// Raw JSON with 4097 empty objects must be rejected by the streaming
+		// pre-check before decodePayload allocates structs, including after a
+		// very large valid JSON number (overflowing float64).
+		empty4097 := `{"items":[` + strings.Repeat("{},", maxBatchItems) + `{}]}`
+		hugeNum4097 := `{"huge":1e1000,"items":[` + strings.Repeat("{},", maxBatchItems) + `{}]}`
+		for name, handler := range map[string]WireHandler{"direct": directBatch, "fallback": scoreHandler} {
+			rawReq := json.RawMessage(fmt.Sprintf(`{"abiVersion":%d,"operation":%q,"payload":%s}`, ABIVersion, OpScoreCandidateBatch, empty4097))
+			resp := decodeABIResponse(t, WireDispatch(rawReq, handler))
+			if resp.OK || !strings.Contains(resp.Error, "item limit") {
+				t.Fatalf("%s ScoreCandidateBatch accepted 4097 empty objects: %+v", name, resp)
+			}
+			hugeReq := json.RawMessage(fmt.Sprintf(`{"abiVersion":%d,"operation":%q,"payload":%s}`, ABIVersion, OpScoreCandidateBatch, hugeNum4097))
+			hugeResp := decodeABIResponse(t, WireDispatch(hugeReq, handler))
+			if hugeResp.OK || !strings.Contains(hugeResp.Error, "item limit") {
+				t.Fatalf("%s ScoreCandidateBatch bypassed by 1e1000 field: %+v", name, hugeResp)
+			}
 		}
 	})
 

@@ -513,14 +513,30 @@ func TestValidationRejectsNonFirstPartyPluginByDefaultAndAllowsThirdPartyWithOpt
 
 func TestIndexShapeFailsClosed(t *testing.T) {
 	cases := map[string]func(*Index){
-		"duplicate plugin":    func(i *Index) { i.Entries[1].PluginID = i.Entries[0].PluginID },
-		"duplicate delivery":  func(i *Index) { i.Entries[1].DeliveryRef = i.Entries[0].DeliveryRef },
-		"delivery URL":        func(i *Index) { i.Entries[0].DeliveryRef = "https://x" },
-		"upper-case digest":   func(i *Index) { i.Entries[0].ArtifactSHA256 = strings.ToUpper(i.Entries[0].ArtifactSHA256) },
-		"blank version":       func(i *Index) { i.Entries[0].Version = " " },
-		"floor above ceiling": func(i *Index) { i.Entries[0].SDKFloor = "2.0.0" },
-		"bad ceiling":         func(i *Index) { i.Entries[0].SDKCeiling = "01.0.0" },
-		"zero sequence":       func(i *Index) { i.Sequence = 0 },
+		"duplicate plugin":              func(i *Index) { i.Entries[1].PluginID = i.Entries[0].PluginID },
+		"duplicate delivery":            func(i *Index) { i.Entries[1].DeliveryRef = i.Entries[0].DeliveryRef },
+		"delivery URL":                  func(i *Index) { i.Entries[0].DeliveryRef = "https://x" },
+		"delivery backslash":            func(i *Index) { i.Entries[0].DeliveryRef = `a\b` },
+		"delivery empty":                func(i *Index) { i.Entries[0].DeliveryRef = "" },
+		"delivery dot":                  func(i *Index) { i.Entries[0].DeliveryRef = "." },
+		"delivery dotdot":               func(i *Index) { i.Entries[0].DeliveryRef = ".." },
+		"delivery percent dot":          func(i *Index) { i.Entries[0].DeliveryRef = "%2e" },
+		"delivery percent dot upper":    func(i *Index) { i.Entries[0].DeliveryRef = "%2E%2E" },
+		"delivery percent slash":        func(i *Index) { i.Entries[0].DeliveryRef = "a%2fb" },
+		"delivery percent slash upper":  func(i *Index) { i.Entries[0].DeliveryRef = "a%2Fb" },
+		"delivery percent backslash":    func(i *Index) { i.Entries[0].DeliveryRef = "a%5cb" },
+		"delivery percent backslash up": func(i *Index) { i.Entries[0].DeliveryRef = "a%5Cb" },
+		"delivery nul":                  func(i *Index) { i.Entries[0].DeliveryRef = "a\x00b" },
+		"delivery newline":              func(i *Index) { i.Entries[0].DeliveryRef = "a\nb" },
+		"delivery carriage ret":         func(i *Index) { i.Entries[0].DeliveryRef = "a\rb" },
+		"delivery tab":                  func(i *Index) { i.Entries[0].DeliveryRef = "a\tb" },
+		"delivery del":                  func(i *Index) { i.Entries[0].DeliveryRef = "a\x7fb" },
+		"delivery c1 control":           func(i *Index) { i.Entries[0].DeliveryRef = "a\u0085b" },
+		"upper-case digest":             func(i *Index) { i.Entries[0].ArtifactSHA256 = strings.ToUpper(i.Entries[0].ArtifactSHA256) },
+		"blank version":                 func(i *Index) { i.Entries[0].Version = " " },
+		"floor above ceiling":           func(i *Index) { i.Entries[0].SDKFloor = "2.0.0" },
+		"bad ceiling":                   func(i *Index) { i.Entries[0].SDKCeiling = "01.0.0" },
+		"zero sequence":                 func(i *Index) { i.Sequence = 0 },
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

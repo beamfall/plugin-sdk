@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -39,7 +40,6 @@ var (
 	surfaceDensities = []string{"comfortable", "compact", "spacious"}
 	surfaceEmphases  = []string{"default", "subtle", "accent"}
 	minorVerPattern  = regexp.MustCompile(`^([0-9]+)\.([0-9]+)$`)
-	rawTagPattern    = regexp.MustCompile(`<[a-zA-Z!/][^>]*>`)
 )
 
 // SurfacePlacements returns the closed vocabulary of placements a SurfaceSpec may target.
@@ -400,13 +400,21 @@ func validatePlainLocaleString(s LocaleString) error {
 }
 
 func containsUnsafeMarkup(s string) bool {
+	if strings.ContainsRune(s, '<') {
+		return true
+	}
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
 	lower := strings.ToLower(s)
-	for _, marker := range []string{"<script", "<iframe", "<style", "javascript:", "data:text/html"} {
+	for _, marker := range []string{"javascript:", "vbscript:", "data:text/html"} {
 		if strings.Contains(lower, marker) {
 			return true
 		}
 	}
-	return rawTagPattern.MatchString(s)
+	return false
 }
 
 func validateSurfacePresentation(pluginID ID, surfaceID string, p *SurfacePresentation) error {
