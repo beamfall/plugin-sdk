@@ -227,6 +227,48 @@ func TestValidateBundleSurfaces(t *testing.T) {
 			want: `disallowed markup or script payload`,
 		},
 		{
+			name: "vbscript uri firewall",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[0].Copy = L("VBScript:msgbox(1)")
+			},
+			want: `disallowed markup or script payload`,
+		},
+		{
+			name: "tab-obfuscated javascript uri firewall",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[0].Copy = L("java\tscript:alert(1)")
+			},
+			want: `disallowed markup or script payload`,
+		},
+		{
+			name: "nul-obfuscated vbscript uri firewall",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[0].Copy = L("vb\x00script:msgbox(1)")
+			},
+			want: `disallowed markup or script payload`,
+		},
+		{
+			name: "control char in plain copy firewall",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[0].Copy = L("hello\x07world")
+			},
+			want: `disallowed markup or script payload`,
+		},
+		{
+			name: "bare less-than firewall",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[0].Copy = L("1 < 2")
+			},
+			want: `disallowed markup or script payload`,
+		},
+		{
+			name: "unclosed tag firewall",
+			mutate: func(b *Bundle) {
+				b.Surfaces[0].Slots[0].Copy = L("<img src=x onerror=alert(1)")
+			},
+			want: `disallowed markup or script payload`,
+		},
+		{
 			name: "copy rune limit",
 			mutate: func(b *Bundle) {
 				b.Surfaces[0].Slots[0].Copy = L(strings.Repeat("a", maxSurfaceCopyRunes+1))

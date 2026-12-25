@@ -246,6 +246,14 @@ func TestDispatchOperations(t *testing.T) {
 		if badPayloadResp.OK {
 			t.Fatalf("expected decode error for nil payload")
 		}
+
+		tooManyParse := ParseFilenameBatchRequest{Items: make([]ParseFilenameRequest, maxBatchItems+1)}
+		for name, handler := range map[string]WireHandler{"direct": directHandler, "fallback": fallbackHandler} {
+			resp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpParseFilenameBatch, nil, tooManyParse), handler))
+			if resp.OK || !strings.Contains(resp.Error, "item limit") {
+				t.Fatalf("%s ParseFilenameBatch accepted %d items: %+v", name, len(tooManyParse.Items), resp)
+			}
+		}
 	})
 
 	t.Run("score_candidate and score_candidate_batch", func(t *testing.T) {
@@ -347,6 +355,14 @@ func TestDispatchOperations(t *testing.T) {
 		}
 		if r := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, nil), directBatch)); r.OK {
 			t.Fatal("expected decode error for nil score batch payload")
+		}
+
+		tooManyScore := WireScoreCandidateBatchRequest{Items: make([]WireScoreCandidateRequest, maxBatchItems+1)}
+		for name, handler := range map[string]WireHandler{"direct": directBatch, "fallback": scoreHandler} {
+			resp := decodeABIResponse(t, WireDispatch(makeABIRequest(t, ABIVersion, OpScoreCandidateBatch, nil, tooManyScore), handler))
+			if resp.OK || !strings.Contains(resp.Error, "item limit") {
+				t.Fatalf("%s ScoreCandidateBatch accepted %d items: %+v", name, len(tooManyScore.Items), resp)
+			}
 		}
 	})
 

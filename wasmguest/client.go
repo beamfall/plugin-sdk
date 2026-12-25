@@ -11,7 +11,10 @@ import (
 	"strings"
 )
 
-const maxABIInputBytes = 16 << 20 // 16 MiB defensive stdin cap
+const (
+	maxABIInputBytes = 16 << 20 // 16 MiB defensive stdin cap
+	maxBatchItems    = 4096
+)
 
 // WireHandler defines the optional operation callbacks for a Beamfall WASM addon.
 // Unset callbacks return an unsupported-operation ABI error, except batch scan
@@ -105,6 +108,9 @@ func WireDispatch(raw []byte, h WireHandler) []byte {
 		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
 			return encodeErrResponse(err.Error())
 		}
+		if len(in.Items) > maxBatchItems {
+			return encodeErrResponse(fmt.Sprintf("batch exceeds %d-item limit", maxBatchItems))
+		}
 		if h.ParseFilenameBatch != nil {
 			out, err := h.ParseFilenameBatch(cfg, in)
 			if err != nil {
@@ -146,6 +152,9 @@ func WireDispatch(raw []byte, h WireHandler) []byte {
 		var in WireScoreCandidateBatchRequest
 		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
 			return encodeErrResponse(err.Error())
+		}
+		if len(in.Items) > maxBatchItems {
+			return encodeErrResponse(fmt.Sprintf("batch exceeds %d-item limit", maxBatchItems))
 		}
 		if h.ScoreCandidateBatch != nil {
 			out, err := h.ScoreCandidateBatch(cfg, in)

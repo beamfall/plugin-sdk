@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"golang.org/x/text/unicode/norm"
 
@@ -668,7 +669,7 @@ func ValidateBundle(bundle Bundle) error {
 			}
 			continue
 		}
-		if !strings.HasPrefix(scraper.Endpoint, "https://") {
+		if !validHTTPSURL(scraper.Endpoint) {
 			return fmt.Errorf("plugin %s: scraper %q endpoint must be https", bundle.ID, scraper.ID)
 		}
 		if scraper.LookupTemplate == "" && scraper.SearchTemplate == "" {
@@ -886,7 +887,7 @@ func ValidateBundle(bundle Bundle) error {
 				return fmt.Errorf("plugin %s: scraper %q: %w", bundle.ID, scraper.ID, err)
 			}
 		}
-		if scraper.ArtworkBaseURL != "" && !strings.HasPrefix(scraper.ArtworkBaseURL, "https://") {
+		if scraper.ArtworkBaseURL != "" && !validHTTPSURL(scraper.ArtworkBaseURL) {
 			return fmt.Errorf("plugin %s: scraper %q artwork base URL must be https", bundle.ID, scraper.ID)
 		}
 		for slot, tmpl := range scraper.ArtworkURLTemplates {
@@ -2601,8 +2602,36 @@ func parseFilterTime(value any) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+func parseValidHTTPSURL(raw string) (*url.URL, bool) {
+	if raw == "" {
+		return nil, false
+	}
+	for _, r := range raw {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
+			return nil, false
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil {
+		return nil, false
+	}
+	return u, true
+}
+
+func validHTTPSURL(raw string) bool {
+	_, ok := parseValidHTTPSURL(raw)
+	return ok
+}
+
 func validArtworkURLTemplate(tmpl string) bool {
-	return strings.HasPrefix(tmpl, "https://") && strings.Contains(tmpl, "{value}")
+	if !strings.Contains(tmpl, "{value}") {
+		return false
+	}
+	u, ok := parseValidHTTPSURL(tmpl)
+	if !ok {
+		return false
+	}
+	return !strings.Contains(u.Scheme, "{value}") && !strings.Contains(u.Host, "{value}")
 }
 
 // CompatibleWithSDK reports whether sdkVersion (a released plugin-sdk semver,

@@ -683,6 +683,62 @@ func TestValidateBundleScraperThrottleAndArtwork(t *testing.T) {
 	badTemplate := scraperBundle()
 	badTemplate.Scrapers[0].ArtworkURLTemplates = map[string]string{"poster": "https://img.example.test/static"}
 	wantBundleError(t, badTemplate, `artwork URL template for slot "poster" must be https and contain {value}`)
+
+	for _, badURL := range []string{
+		"https://",
+		"https:///path",
+		"https://:443/path",
+		"https://user:pass@img.example.test",
+		"https://@img.example.test",
+		"https://img.example.test/with space",
+		"https://img.example.test/\tctrl",
+		"https://img.example.test/\nctrl",
+		"https://img.example.test/\x00ctrl",
+		"https://img.example.test/\x7fctrl",
+		"http://img.example.test",
+		"https://[::1",
+	} {
+		badEndpoint := scraperBundle()
+		badEndpoint.Scrapers[0].Endpoint = badURL
+		wantBundleError(t, badEndpoint, "endpoint must be https")
+
+		badBase := scraperBundle()
+		badBase.Scrapers[0].ArtworkBaseURL = badURL
+		wantBundleError(t, badBase, "artwork base URL must be https")
+	}
+
+	for _, badTmpl := range []string{
+		"https://{value}/poster.jpg",
+		"https://{value}.img.example.test/poster.jpg",
+		"https://img.example.test:{value}/poster.jpg",
+		"https://{value}@img.example.test/poster.jpg",
+		"https://user:{value}@img.example.test/poster.jpg",
+		"https://img.example.test{value}/poster.jpg",
+		"https:///{value}",
+		"https://img.example.test/{value} extra",
+		"https://img.example.test/{value}\n",
+		"https://img.example.test/{value}\x00",
+		"https://user@img.example.test/{value}",
+		"https://img.example.test\\{value}/poster.jpg",
+		"http://img.example.test/{value}",
+	} {
+		cand := scraperBundle()
+		cand.Scrapers[0].ArtworkURLTemplates = map[string]string{"poster": badTmpl}
+		wantBundleError(t, cand, `artwork URL template for slot "poster" must be https and contain {value}`)
+	}
+
+	// Valid templates with {value} in path, query, or fragment and IPv6/port hosts.
+	for _, goodTmpl := range []string{
+		"https://img.example.test/{value}",
+		"https://img.example.test:8443/posters/{value}?size=large",
+		"https://[::1]:8443/{value}",
+	} {
+		cand := scraperBundle()
+		cand.Scrapers[0].ArtworkURLTemplates = map[string]string{"poster": goodTmpl}
+		if err := ValidateBundle(cand); err != nil {
+			t.Fatalf("ValidateBundle rejected valid artwork template %q: %v", goodTmpl, err)
+		}
+	}
 }
 
 // TestValidateBundleArtworkSlotVocabulary proves the widened artwork-slot

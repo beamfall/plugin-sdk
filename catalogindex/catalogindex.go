@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/beamfall/plugin-sdk/internal/semver"
 )
@@ -259,7 +260,10 @@ func validateEntry(entry Entry) error {
 	if !isSHA256(entry.ArtifactSHA256) {
 		return ErrInvalid
 	}
-	if strings.ContainsAny(entry.DeliveryRef, "/?#") || strings.Contains(entry.DeliveryRef, "://") {
+	if entry.DeliveryRef == "." || entry.DeliveryRef == ".." ||
+		strings.ContainsAny(entry.DeliveryRef, `/\?#`) ||
+		strings.Contains(entry.DeliveryRef, "://") ||
+		hasControlChar(entry.DeliveryRef) {
 		return ErrInvalid
 	}
 	if !semver.Valid(entry.Version) ||
@@ -341,4 +345,13 @@ func marshalCanonical(v any) ([]byte, error) {
 	default:
 		return json.Marshal(value)
 	}
+}
+
+func hasControlChar(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
 }
