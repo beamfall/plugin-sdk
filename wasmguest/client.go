@@ -406,6 +406,7 @@ func checkBatchItemsLimit(raw json.RawMessage, limit int) error {
 		return nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	dec.UseNumber()
 	tok, err := dec.Token()
 	if err != nil {
 		return nil

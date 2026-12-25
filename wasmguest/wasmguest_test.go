@@ -283,6 +283,20 @@ func TestDispatchOperations(t *testing.T) {
 		if resp := decodeABIResponse(t, WireDispatch(json.RawMessage(nestedItems), directHandler)); !resp.OK {
 			t.Fatalf("ParseFilenameBatch rejected nested items array: %+v", resp)
 		}
+
+		// A very large valid JSON number (overflowing float64) before "items"
+		// must not bypass checkBatchItemsLimit.
+		hugeNum4097 := json.RawMessage(`{"huge":1e1000,"items":[` + strings.Repeat("{},", maxBatchItems) + `{}]}`)
+		if err := checkBatchItemsLimit(hugeNum4097, maxBatchItems); err == nil || !strings.Contains(err.Error(), "item limit") {
+			t.Fatalf("checkBatchItemsLimit bypassed by 1e1000 field: %v", err)
+		}
+		for name, handler := range map[string]WireHandler{"direct": directHandler, "fallback": fallbackHandler} {
+			rawReq := json.RawMessage(fmt.Sprintf(`{"abiVersion":%d,"operation":%q,"payload":%s}`, ABIVersion, OpParseFilenameBatch, hugeNum4097))
+			resp := decodeABIResponse(t, WireDispatch(rawReq, handler))
+			if resp.OK || !strings.Contains(resp.Error, "item limit") {
+				t.Fatalf("%s ParseFilenameBatch bypassed by 1e1000 field: %+v", name, resp)
+			}
+		}
 	})
 
 	t.Run("score_candidate and score_candidate_batch", func(t *testing.T) {
@@ -395,13 +409,20 @@ func TestDispatchOperations(t *testing.T) {
 		}
 
 		// Raw JSON with 4097 empty objects must be rejected by the streaming
-		// pre-check before decodePayload allocates structs.
+		// pre-check before decodePayload allocates structs, including after a
+		// very large valid JSON number (overflowing float64).
 		empty4097 := `{"items":[` + strings.Repeat("{},", maxBatchItems) + `{}]}`
+		hugeNum4097 := `{"huge":1e1000,"items":[` + strings.Repeat("{},", maxBatchItems) + `{}]}`
 		for name, handler := range map[string]WireHandler{"direct": directBatch, "fallback": scoreHandler} {
 			rawReq := json.RawMessage(fmt.Sprintf(`{"abiVersion":%d,"operation":%q,"payload":%s}`, ABIVersion, OpScoreCandidateBatch, empty4097))
 			resp := decodeABIResponse(t, WireDispatch(rawReq, handler))
 			if resp.OK || !strings.Contains(resp.Error, "item limit") {
 				t.Fatalf("%s ScoreCandidateBatch accepted 4097 empty objects: %+v", name, resp)
+			}
+			hugeReq := json.RawMessage(fmt.Sprintf(`{"abiVersion":%d,"operation":%q,"payload":%s}`, ABIVersion, OpScoreCandidateBatch, hugeNum4097))
+			hugeResp := decodeABIResponse(t, WireDispatch(hugeReq, handler))
+			if hugeResp.OK || !strings.Contains(hugeResp.Error, "item limit") {
+				t.Fatalf("%s ScoreCandidateBatch bypassed by 1e1000 field: %+v", name, hugeResp)
 			}
 		}
 	})
