@@ -104,6 +104,9 @@ func WireDispatch(raw []byte, h WireHandler) []byte {
 		if h.ParseFilenameBatch == nil && h.ParseFilename == nil {
 			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
 		}
+		if err := checkBatchItemsLimit(req.Payload, maxBatchItems); err != nil {
+			return encodeErrResponse(err.Error())
+		}
 		var in ParseFilenameBatchRequest
 		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
 			return encodeErrResponse(err.Error())
@@ -148,6 +151,9 @@ func WireDispatch(raw []byte, h WireHandler) []byte {
 	case OpScoreCandidateBatch:
 		if h.ScoreCandidateBatch == nil && h.ScoreCandidate == nil {
 			return encodeErrResponse(fmt.Sprintf("unsupported operation %q", req.Operation))
+		}
+		if err := checkBatchItemsLimit(req.Payload, maxBatchItems); err != nil {
+			return encodeErrResponse(err.Error())
 		}
 		var in WireScoreCandidateBatchRequest
 		if err := decodePayload(req.Operation, req.Payload, &in); err != nil {
@@ -387,6 +393,97 @@ func dispatchTyped[Req, Resp any](op string, payload json.RawMessage, cfg map[st
 		return encodeErrResponse(err.Error())
 	}
 	return encodeOKResponse(out)
+}
+
+// checkBatchItemsLimit streams raw JSON payload tokens to count top-level
+// "items" array elements (case-insensitively, matching encoding/json) and
+// aborts immediately once the count exceeds limit, before decodePayload can
+// allocate the full slice of structs. Syntax errors or non-object payloads
+// return nil so decodePayload produces the standard decode error.
+func checkBatchItemsLimit(raw json.RawMessage, limit int) error {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(trimmed))
+	tok, err := dec.Token()
+	if err != nil {
+		return nil
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return nil
+	}
+	for dec.More() {
+		keyTok, err := dec.Token()
+		if err != nil {
+			return nil
+		}
+		key, ok := keyTok.(string)
+		if !ok {
+			return nil
+		}
+		if !strings.EqualFold(key, "items") {
+			if err := skipJSONValue(dec); err != nil {
+				return nil
+			}
+			continue
+		}
+		valTok, err := dec.Token()
+		if err != nil {
+			return nil
+		}
+		if d, ok := valTok.(json.Delim); ok && d == '[' {
+			count := 0
+			for dec.More() {
+				count++
+				if count > limit {
+					return fmt.Errorf("batch exceeds %d-item limit", limit)
+				}
+				if err := skipJSONValue(dec); err != nil {
+					return nil
+				}
+			}
+			if _, err := dec.Token(); err != nil {
+				return nil
+			}
+			continue
+		}
+		if err := skipJSONValueFrom(dec, valTok); err != nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func skipJSONValue(dec *json.Decoder) error {
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	return skipJSONValueFrom(dec, tok)
+}
+
+func skipJSONValueFrom(dec *json.Decoder, tok json.Token) error {
+	delim, ok := tok.(json.Delim)
+	if !ok || (delim != '{' && delim != '[') {
+		return nil
+	}
+	depth := 1
+	for depth > 0 {
+		t, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		if d, ok := t.(json.Delim); ok {
+			switch d {
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+			}
+		}
+	}
+	return nil
 }
 
 func decodePayload(op string, raw json.RawMessage, dst any) error {

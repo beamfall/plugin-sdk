@@ -2603,7 +2603,7 @@ func parseFilterTime(value any) (time.Time, bool) {
 }
 
 func parseValidHTTPSURL(raw string) (*url.URL, bool) {
-	if raw == "" {
+	if raw == "" || strings.ContainsRune(raw, '\\') {
 		return nil, false
 	}
 	for _, r := range raw {

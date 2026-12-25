@@ -695,6 +695,7 @@ func TestValidateBundleScraperThrottleAndArtwork(t *testing.T) {
 		"https://img.example.test/\nctrl",
 		"https://img.example.test/\x00ctrl",
 		"https://img.example.test/\x7fctrl",
+		`https://example.com\@evil.com/`,
 		"http://img.example.test",
 		"https://[::1",
 	} {
@@ -720,6 +721,7 @@ func TestValidateBundleScraperThrottleAndArtwork(t *testing.T) {
 		"https://img.example.test/{value}\x00",
 		"https://user@img.example.test/{value}",
 		"https://img.example.test\\{value}/poster.jpg",
+		`https://example.com\@evil.com/{value}`,
 		"http://img.example.test/{value}",
 	} {
 		cand := scraperBundle()

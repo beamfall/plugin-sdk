@@ -260,9 +260,14 @@ func validateEntry(entry Entry) error {
 	if !isSHA256(entry.ArtifactSHA256) {
 		return ErrInvalid
 	}
-	if entry.DeliveryRef == "." || entry.DeliveryRef == ".." ||
+	lowerRef := strings.ToLower(entry.DeliveryRef)
+	if entry.DeliveryRef == "" ||
+		entry.DeliveryRef == "." || entry.DeliveryRef == ".." ||
 		strings.ContainsAny(entry.DeliveryRef, `/\?#`) ||
 		strings.Contains(entry.DeliveryRef, "://") ||
+		strings.Contains(lowerRef, "%2e") ||
+		strings.Contains(lowerRef, "%2f") ||
+		strings.Contains(lowerRef, "%5c") ||
 		hasControlChar(entry.DeliveryRef) {
 		return ErrInvalid
 	}
