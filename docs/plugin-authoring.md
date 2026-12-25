@@ -971,19 +971,21 @@ entry requires:
   `#RRGGBBAA` hex colors (alpha is ignored during WCAG 2.2 contrast checks).
 
 ```json
-"skins": [
-  {
-    "id": "midnight-slate",
-    "name": "Midnight Slate",
-    "mode": "dark",
-    "tokens": {
-      "bgRoot": "#0E1117",
-      "bgSurface": "#161B24",
-      "text": "#F2F5F9",
-      "accent": "#4DA3FF"
+{
+  "skins": [
+    {
+      "id": "midnight-slate",
+      "name": "Midnight Slate",
+      "mode": "dark",
+      "tokens": {
+        "bgRoot": "#0E1117",
+        "bgSurface": "#161B24",
+        "text": "#F2F5F9",
+        "accent": "#4DA3FF"
+      }
     }
-  }
-]
+  ]
+}
 ```
 
 **Required WCAG-2.2 AA checked tokens:** Core requires four color tokens and
