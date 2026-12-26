@@ -867,7 +867,7 @@ for candidate in .github/workflows/*.yml; do
     fail "$candidate has unsafe pull-request token access in: $unsafe_jobs"
 done
 grep -Fq 'environment: trusted-integration' <<<"$fanout" || fail "protected integration environment missing"
-grep -Fq 'actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc' <<<"$fanout" || fail "GitHub App token action is not immutably pinned"
+grep -Fq 'actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e' <<<"$fanout" || fail "GitHub App token action is not immutably pinned"
 grep -Fq 'repositories: ${{ matrix.repository }}' <<<"$fanout" || fail "App token is not consumer-repository scoped"
 grep -Fq 'permission-actions: write' <<<"$fanout" || fail "App token lacks narrowly scoped dispatch permission"
 grep -Fq 'permission-contents: read' <<<"$fanout" || fail "App token cannot resolve the consumer SHA"
