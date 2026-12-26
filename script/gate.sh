@@ -122,16 +122,29 @@ run_package_coverage() {
 import json
 import subprocess
 import sys
+from decimal import Decimal, Inexact, localcontext
+
+
+def unique_floors(pairs):
+    result = {}
+    for pkg, floor in pairs:
+        if pkg in result:
+            raise SystemExit(f"duplicate coverage floor for {pkg}")
+        result[pkg] = floor
+    return result
+
 
 floor_path, profile_path = sys.argv[1], sys.argv[2]
 with open(floor_path, encoding="utf-8") as f:
-    floors = json.load(f)
+    floors = json.load(f, object_pairs_hook=unique_floors,
+                       parse_int=Decimal, parse_float=Decimal, parse_constant=Decimal)
 packages = subprocess.check_output(["go", "list", "./..."], text=True).splitlines()
 
 if not isinstance(floors, dict) or not floors:
     raise SystemExit(f"no coverage floors found in {floor_path}")
 for pkg, floor in floors.items():
-    if type(floor) not in (int, float) or not 0 <= floor <= 100:
+    if (not isinstance(floor, Decimal) or not floor.is_finite()
+            or floor.is_signed() or floor > 100):
         raise SystemExit(f"invalid coverage floor for {pkg}: {floor!r}")
     if pkg not in packages:
         raise SystemExit(f"coverage floor names unknown package {pkg}")
@@ -163,10 +176,15 @@ for pkg in packages:
     if pkg not in floors:
         raise SystemExit(f"missing coverage floor for {pkg}")
     floor = floors[pkg]
-    total = totals.get(pkg, 0)
-    actual = (covered.get(pkg, 0) / total * 100.0) if total > 0 else 0.0
-    if actual + 1e-9 < floor:
-        print(f"coverage for {pkg} is {actual:.1f}%, below {floor:.1f}% floor", file=sys.stderr)
+    total = max(1, totals.get(pkg, 0))
+    numerator = 100 * covered.get(pkg, 0)
+    # Cross-multiply with enough digits for the full product. Never round a floor down.
+    with localcontext() as ctx:
+        ctx.prec = len(floor.as_tuple().digits) + len(str(total))
+        ctx.traps[Inexact] = True
+        required = floor * total
+    if numerator < required:
+        print(f"coverage for {pkg} is {numerator / total:.1f}%, below {floor}% floor", file=sys.stderr)
         failed = True
 if failed:
     raise SystemExit(1)

@@ -49,6 +49,12 @@ cat >"$tmp/bin/go" <<'EOF'
 #!/usr/bin/env bash
 if [ "$1" = list ]; then
   echo example.org/fixture
+elif [ "$1" = test ] && [ "${3#-coverprofile=}" != "$3" ]; then
+  cat >"${3#-coverprofile=}" <<PROFILE
+mode: atomic
+example.org/fixture/test.go:1.1,2.2 1 ${FIXTURE_HITS:-0}
+example.org/fixture/test.go:3.1,4.2 2 0
+PROFILE
 fi
 exit 0
 EOF
@@ -140,22 +146,29 @@ check_floor() {
   PATH="$tmp/bin:$PATH" BEAMFALL_COVERAGE_FLOOR_FILE="$tmp/floors.json" \
     script/gate.sh --coverage-only
 }
-# The fake go lists a single package with an empty profile and zero coverage.
-check_floor 0
-if check_floor 0.5 >"$tmp/floor.log" 2>&1; then
-  echo "accepted coverage below the floor" >&2
-  exit 1
-fi
-grep -Fq 'below 0.5% floor' "$tmp/floor.log"
-for invalid in '"NaN"' '"0"' false -1 101 NaN Infinity -Infinity 1e999 null; do
-  if check_floor "$invalid" >"$tmp/floor.log" 2>&1; then
-    echo "accepted invalid coverage floor $invalid" >&2
-    exit 1
+reject_floor() {
+  if check_floor "$1" >"$tmp/floor.log" 2>&1; then
+    echo "accepted bad coverage floor $1" >&2
+    return 1
   fi
-  grep -Fq 'invalid coverage floor for example.org/fixture' "$tmp/floor.log" || {
+  grep -Fq "$2" "$tmp/floor.log" || {
     cat "$tmp/floor.log" >&2
-    exit 1
+    return 1
   }
+}
+
+check_floor 0
+for threshold in 0.5 1e-10 1e-400; do
+  reject_floor "$threshold" "below"
+done
+# One covered statement out of three lies strictly between these thresholds.
+FIXTURE_HITS=1 check_floor 33.333333333333333333333333333333
+FIXTURE_HITS=1 reject_floor 33.333333333333333333333333333334 "below"
+for invalid in '"NaN"' '"0"' false true -1 -0 -0.0 -1e-400 101 100.00000000000000001 NaN Infinity -Infinity 1e999 null; do
+  reject_floor "$invalid" 'invalid coverage floor for example.org/fixture'
+done
+for first in 100 false; do
+  reject_floor "$first, \"example.org/fixture\": 0" "duplicate coverage floor for example.org/fixture"
 done
 
 echo "== kernel lock is stat-independent =="
