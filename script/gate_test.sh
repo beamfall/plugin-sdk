@@ -68,7 +68,7 @@ if [ "${FAKE_LINT_BLOCK:-0}" = 1 ]; then
   : >"${GATE_TEST_STATE}/block-ready"
   while :; do sleep 30; done
 fi
-sleep 1
+sleep 0.2
 EOF
 cat >"$tmp/bin/stat" <<'EOF'
 #!/usr/bin/env bash
@@ -103,9 +103,9 @@ hold_lock() {
     read -r _ <&8
   ) &
   register_group "$!"
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     [ -s "$owner_file" ] && return 0
-    sleep 1
+    sleep 0.05
   done
   echo "lock holder did not publish owner evidence" >&2
   exit 1
@@ -117,9 +117,9 @@ if [ "${1:-}" = "--interrupt-fixture" ]; then
   FAKE_LINT_BLOCK=1 run_gate 5 >"$tmp/fixture-gate.log" 2>&1 &
   fixture_child="$!"
   register_group "$fixture_child"
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
+  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
     [ -e "$tmp/block-ready" ] && break
-    sleep 1
+    sleep 0.05
   done
   [ -e "$tmp/block-ready" ] || { echo "fixture blocking linter did not start" >&2; exit 1; }
   printf '%s\n' "$fixture_child" >"$GATE_INTERRUPT_CHILD_PID"
@@ -158,9 +158,9 @@ echo "== interrupted gate leaves no descendants =="
 FAKE_LINT_BLOCK=1 run_gate 5 >"$tmp/interrupted.log" 2>&1 &
 interrupted_pid="$!"
 register_group "$interrupted_pid"
-for _ in 1 2 3 4 5 6 7 8 9 10; do
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   [ -e "$tmp/block-ready" ] && break
-  sleep 1
+  sleep 0.05
 done
 [ -e "$tmp/block-ready" ] || { echo "blocking linter did not start" >&2; exit 1; }
 stop_group "$interrupted_pid"
@@ -173,9 +173,9 @@ GATE_INTERRUPT_READY="$tmp/harness-ready" GATE_INTERRUPT_CHILD_PID="$tmp/harness
   script/gate_test.sh --interrupt-fixture >"$tmp/harness.log" 2>&1 &
 harness_pid="$!"
 register_group "$harness_pid"
-for _ in 1 2 3 4 5 6 7 8 9 10; do
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
   [ -e "$tmp/harness-ready" ] && break
-  sleep 1
+  sleep 0.05
 done
 [ -e "$tmp/harness-ready" ] || { echo "interruption fixture did not become ready" >&2; exit 1; }
 harness_child="$(cat "$tmp/harness-child")"

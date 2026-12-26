@@ -111,36 +111,62 @@ run_lint_with_lock() {
 }
 
 run_package_coverage() {
-  local coverage_profile coverage_rows packages package floor actual
+  local coverage_profile
   coverage_profile="$(mktemp "${TMPDIR:-/tmp}/beamfall-plugin-sdk-coverage.XXXXXX")"
   trap 'rm -f "$coverage_profile"' EXIT
   trap 'rm -f "$coverage_profile"; exit 130' INT
   trap 'rm -f "$coverage_profile"; exit 143' TERM
 
-  coverage_rows="$(sed -nE 's/^[[:space:]]*"([^"]+)"[[:space:]]*:[[:space:]]*([0-9]+([.][0-9]+)?),?$/\1 \2/p' "$coverage_floor_file")"
-  [ -n "$coverage_rows" ] || { echo "no coverage floors found in $coverage_floor_file" >&2; exit 1; }
-  packages="$(go list ./...)"
+  go test -covermode=atomic -coverprofile="$coverage_profile" ./...
+  python3 - "$coverage_floor_file" "$coverage_profile" <<'PY'
+import json
+import subprocess
+import sys
 
-  while read -r package floor; do
-    printf '%s\n' "$packages" | grep -Fqx "$package" || {
-      echo "coverage floor names unknown package $package" >&2
-      exit 1
-    }
-  done <<<"$coverage_rows"
+floor_path, profile_path = sys.argv[1], sys.argv[2]
+with open(floor_path, encoding="utf-8") as f:
+    floors = json.load(f)
+packages = subprocess.check_output(["go", "list", "./..."], text=True).splitlines()
 
-  while read -r package; do
-    floor="$(printf '%s\n' "$coverage_rows" | awk -v package="$package" '$1 == package {print $2}')"
-    [ -n "$floor" ] || { echo "missing coverage floor for $package" >&2; exit 1; }
-    go test -covermode=atomic -coverprofile="$coverage_profile" "$package"
-    actual="$(go tool cover -func="$coverage_profile" | awk '/^total:/ {sub(/%$/, "", $3); print $3}')"
-    [ -n "$actual" ] || { echo "could not determine coverage for $package" >&2; exit 1; }
-    awk -v package="$package" -v actual="$actual" -v floor="$floor" 'BEGIN {
-      if (actual + 0 < floor + 0) {
-        printf "coverage for %s is %.1f%%, below %.1f%% floor\n", package, actual, floor > "/dev/stderr"
-        exit 1
-      }
-    }'
-  done <<<"$packages"
+for pkg in floors:
+    if pkg not in packages:
+        raise SystemExit(f"coverage floor names unknown package {pkg}")
+
+# Deduplicate (file, span, num_stmts) blocks across atomic counts (matching go tool cover).
+blocks = {}
+with open(profile_path, encoding="utf-8") as f:
+    for line in f:
+        line = line.strip()
+        if not line or line.startswith("mode:"):
+            continue
+        loc, stmts_s, count_s = line.split()
+        file_path, span = loc.split(":", 1)
+        pkg = file_path.rsplit("/", 1)[0]
+        stmts = int(stmts_s)
+        count = int(count_s)
+        key = (pkg, file_path, span, stmts)
+        blocks[key] = blocks.get(key, 0) + count
+
+totals = {}
+covered = {}
+for (pkg, _fp, _span, stmts), count in blocks.items():
+    totals[pkg] = totals.get(pkg, 0) + stmts
+    if count > 0:
+        covered[pkg] = covered.get(pkg, 0) + stmts
+
+failed = False
+for pkg in packages:
+    if pkg not in floors:
+        raise SystemExit(f"missing coverage floor for {pkg}")
+    floor = float(floors[pkg])
+    total = totals.get(pkg, 0)
+    actual = (covered.get(pkg, 0) / total * 100.0) if total > 0 else 0.0
+    if actual + 1e-9 < floor:
+        print(f"coverage for {pkg} is {actual:.1f}%, below {floor:.1f}% floor", file=sys.stderr)
+        failed = True
+if failed:
+    raise SystemExit(1)
+PY
 
   rm -f "$coverage_profile"
   trap - EXIT INT TERM
@@ -229,14 +255,12 @@ go vet ./...
 
 if [ "$static_only" = 1 ]; then
   echo "== go test, per-package coverage: skipped (--static) =="
+elif [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
+  echo "== go test + per-package coverage =="
+  run_package_coverage
 else
   echo "== go test =="
   go test ./...
-fi
-
-if [ "$static_only" != 1 ] && [ "${BEAMFALL_GATE_SELF_TEST:-0}" != 1 ]; then
-  echo "== per-package coverage =="
-  run_package_coverage
 fi
 
 echo "== golangci-lint =="
