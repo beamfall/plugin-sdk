@@ -47,6 +47,9 @@ exit 0
 EOF
 cat >"$tmp/bin/go" <<'EOF'
 #!/usr/bin/env bash
+if [ "$1" = list ]; then
+  echo example.org/fixture
+fi
 exit 0
 EOF
 cat >"$tmp/bin/golangci-lint" <<'EOF'
@@ -83,6 +86,7 @@ run_gate() {
     BEAMFALL_LINT_LOCK_TIMEOUT_SECONDS="${1:-5}" script/gate.sh
 }
 
+# Poll every 50 ms for up to the original ten seconds.
 hold_lock() {
   local lock_file="$tmp/cache.gate-lock"
   local owner_file="${lock_file}.owner"
@@ -103,7 +107,7 @@ hold_lock() {
     read -r _ <&8
   ) &
   register_group "$!"
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  for ((poll = 0; poll < 200; poll++)); do
     [ -s "$owner_file" ] && return 0
     sleep 0.05
   done
@@ -117,7 +121,7 @@ if [ "${1:-}" = "--interrupt-fixture" ]; then
   FAKE_LINT_BLOCK=1 run_gate 5 >"$tmp/fixture-gate.log" 2>&1 &
   fixture_child="$!"
   register_group "$fixture_child"
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+  for ((poll = 0; poll < 200; poll++)); do
     [ -e "$tmp/block-ready" ] && break
     sleep 0.05
   done
@@ -129,6 +133,30 @@ if [ "${1:-}" = "--interrupt-fixture" ]; then
   read -r _ <&7
   exit 99
 fi
+
+echo "== coverage floors require finite numeric percentages =="
+check_floor() {
+  printf '{"example.org/fixture": %s}\n' "$1" >"$tmp/floors.json"
+  PATH="$tmp/bin:$PATH" BEAMFALL_COVERAGE_FLOOR_FILE="$tmp/floors.json" \
+    script/gate.sh --coverage-only
+}
+# The fake go lists a single package with an empty profile and zero coverage.
+check_floor 0
+if check_floor 0.5 >"$tmp/floor.log" 2>&1; then
+  echo "accepted coverage below the floor" >&2
+  exit 1
+fi
+grep -Fq 'below 0.5% floor' "$tmp/floor.log"
+for invalid in '"NaN"' '"0"' false -1 101 NaN Infinity -Infinity 1e999 null; do
+  if check_floor "$invalid" >"$tmp/floor.log" 2>&1; then
+    echo "accepted invalid coverage floor $invalid" >&2
+    exit 1
+  fi
+  grep -Fq 'invalid coverage floor for example.org/fixture' "$tmp/floor.log" || {
+    cat "$tmp/floor.log" >&2
+    exit 1
+  }
+done
 
 echo "== kernel lock is stat-independent =="
 if grep -Eq 'stat[[:space:]]+-f[[:space:]]+%m|stat[[:space:]]+-c[[:space:]]+%Y' script/gate.sh; then
@@ -158,7 +186,7 @@ echo "== interrupted gate leaves no descendants =="
 FAKE_LINT_BLOCK=1 run_gate 5 >"$tmp/interrupted.log" 2>&1 &
 interrupted_pid="$!"
 register_group "$interrupted_pid"
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+for ((poll = 0; poll < 200; poll++)); do
   [ -e "$tmp/block-ready" ] && break
   sleep 0.05
 done
@@ -173,7 +201,7 @@ GATE_INTERRUPT_READY="$tmp/harness-ready" GATE_INTERRUPT_CHILD_PID="$tmp/harness
   script/gate_test.sh --interrupt-fixture >"$tmp/harness.log" 2>&1 &
 harness_pid="$!"
 register_group "$harness_pid"
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+for ((poll = 0; poll < 200; poll++)); do
   [ -e "$tmp/harness-ready" ] && break
   sleep 0.05
 done

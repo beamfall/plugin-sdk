@@ -128,7 +128,11 @@ with open(floor_path, encoding="utf-8") as f:
     floors = json.load(f)
 packages = subprocess.check_output(["go", "list", "./..."], text=True).splitlines()
 
-for pkg in floors:
+if not isinstance(floors, dict) or not floors:
+    raise SystemExit(f"no coverage floors found in {floor_path}")
+for pkg, floor in floors.items():
+    if type(floor) not in (int, float) or not 0 <= floor <= 100:
+        raise SystemExit(f"invalid coverage floor for {pkg}: {floor!r}")
     if pkg not in packages:
         raise SystemExit(f"coverage floor names unknown package {pkg}")
 
@@ -158,7 +162,7 @@ failed = False
 for pkg in packages:
     if pkg not in floors:
         raise SystemExit(f"missing coverage floor for {pkg}")
-    floor = float(floors[pkg])
+    floor = floors[pkg]
     total = totals.get(pkg, 0)
     actual = (covered.get(pkg, 0) / total * 100.0) if total > 0 else 0.0
     if actual + 1e-9 < floor:
