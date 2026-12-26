@@ -81,7 +81,7 @@ jobs:
       - run: script/gate.sh --coverage-only
       - run: script/tool_pin_policy_test.sh
       - run: go -C tools tool govulncheck -C .. ./...
-      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+      - uses: golangci/golangci-lint-action@7ea8a6a1a5d2fe712d3dd4b2c555144a110eb5b6 # v10.0.0
         with:
           version: v2.15.0
 
@@ -124,7 +124,7 @@ jobs:
         run: rm -f .git/config
       - name: Mint consumer-scoped GitHub App token
         id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
           client-id: ${{ vars.CI_INTEGRATION_APP_CLIENT_ID }}
           private-key: ${{ secrets.CI_INTEGRATION_APP_PRIVATE_KEY }}

@@ -47,6 +47,15 @@ exit 0
 EOF
 cat >"$tmp/bin/go" <<'EOF'
 #!/usr/bin/env bash
+if [ "$1" = list ]; then
+  echo example.org/fixture
+elif [ "$1" = test ] && [ "${3#-coverprofile=}" != "$3" ]; then
+  cat >"${3#-coverprofile=}" <<PROFILE
+mode: atomic
+example.org/fixture/test.go:1.1,2.2 1 ${FIXTURE_HITS:-0}
+example.org/fixture/test.go:3.1,4.2 2 0
+PROFILE
+fi
 exit 0
 EOF
 cat >"$tmp/bin/golangci-lint" <<'EOF'
@@ -68,7 +77,7 @@ if [ "${FAKE_LINT_BLOCK:-0}" = 1 ]; then
   : >"${GATE_TEST_STATE}/block-ready"
   while :; do sleep 30; done
 fi
-sleep 1
+sleep 0.2
 EOF
 cat >"$tmp/bin/stat" <<'EOF'
 #!/usr/bin/env bash
@@ -83,6 +92,7 @@ run_gate() {
     BEAMFALL_LINT_LOCK_TIMEOUT_SECONDS="${1:-5}" script/gate.sh
 }
 
+# Poll every 50 ms for up to the original ten seconds.
 hold_lock() {
   local lock_file="$tmp/cache.gate-lock"
   local owner_file="${lock_file}.owner"
@@ -103,9 +113,9 @@ hold_lock() {
     read -r _ <&8
   ) &
   register_group "$!"
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
+  for ((poll = 0; poll < 200; poll++)); do
     [ -s "$owner_file" ] && return 0
-    sleep 1
+    sleep 0.05
   done
   echo "lock holder did not publish owner evidence" >&2
   exit 1
@@ -117,9 +127,9 @@ if [ "${1:-}" = "--interrupt-fixture" ]; then
   FAKE_LINT_BLOCK=1 run_gate 5 >"$tmp/fixture-gate.log" 2>&1 &
   fixture_child="$!"
   register_group "$fixture_child"
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
+  for ((poll = 0; poll < 200; poll++)); do
     [ -e "$tmp/block-ready" ] && break
-    sleep 1
+    sleep 0.05
   done
   [ -e "$tmp/block-ready" ] || { echo "fixture blocking linter did not start" >&2; exit 1; }
   printf '%s\n' "$fixture_child" >"$GATE_INTERRUPT_CHILD_PID"
@@ -129,6 +139,37 @@ if [ "${1:-}" = "--interrupt-fixture" ]; then
   read -r _ <&7
   exit 99
 fi
+
+echo "== coverage floors require finite numeric percentages =="
+check_floor() {
+  printf '{"example.org/fixture": %s}\n' "$1" >"$tmp/floors.json"
+  PATH="$tmp/bin:$PATH" BEAMFALL_COVERAGE_FLOOR_FILE="$tmp/floors.json" \
+    script/gate.sh --coverage-only
+}
+reject_floor() {
+  if check_floor "$1" >"$tmp/floor.log" 2>&1; then
+    echo "accepted bad coverage floor $1" >&2
+    return 1
+  fi
+  grep -Fq "$2" "$tmp/floor.log" || {
+    cat "$tmp/floor.log" >&2
+    return 1
+  }
+}
+
+check_floor 0
+for threshold in 0.5 1e-10 1e-400; do
+  reject_floor "$threshold" "below"
+done
+# One covered statement out of three lies strictly between these thresholds.
+FIXTURE_HITS=1 check_floor 33.333333333333333333333333333333
+FIXTURE_HITS=1 reject_floor 33.333333333333333333333333333334 "below"
+for invalid in '"NaN"' '"0"' false true -1 -0 -0.0 -1e-400 101 100.00000000000000001 NaN Infinity -Infinity 1e999 null; do
+  reject_floor "$invalid" 'invalid coverage floor for example.org/fixture'
+done
+for first in 100 false; do
+  reject_floor "$first, \"example.org/fixture\": 0" "duplicate coverage floor for example.org/fixture"
+done
 
 echo "== kernel lock is stat-independent =="
 if grep -Eq 'stat[[:space:]]+-f[[:space:]]+%m|stat[[:space:]]+-c[[:space:]]+%Y' script/gate.sh; then
@@ -158,9 +199,9 @@ echo "== interrupted gate leaves no descendants =="
 FAKE_LINT_BLOCK=1 run_gate 5 >"$tmp/interrupted.log" 2>&1 &
 interrupted_pid="$!"
 register_group "$interrupted_pid"
-for _ in 1 2 3 4 5 6 7 8 9 10; do
+for ((poll = 0; poll < 200; poll++)); do
   [ -e "$tmp/block-ready" ] && break
-  sleep 1
+  sleep 0.05
 done
 [ -e "$tmp/block-ready" ] || { echo "blocking linter did not start" >&2; exit 1; }
 stop_group "$interrupted_pid"
@@ -173,9 +214,9 @@ GATE_INTERRUPT_READY="$tmp/harness-ready" GATE_INTERRUPT_CHILD_PID="$tmp/harness
   script/gate_test.sh --interrupt-fixture >"$tmp/harness.log" 2>&1 &
 harness_pid="$!"
 register_group "$harness_pid"
-for _ in 1 2 3 4 5 6 7 8 9 10; do
+for ((poll = 0; poll < 200; poll++)); do
   [ -e "$tmp/harness-ready" ] && break
-  sleep 1
+  sleep 0.05
 done
 [ -e "$tmp/harness-ready" ] || { echo "interruption fixture did not become ready" >&2; exit 1; }
 harness_child="$(cat "$tmp/harness-child")"
